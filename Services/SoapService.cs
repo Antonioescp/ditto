@@ -45,8 +45,16 @@ public class SoapService : IService
         _listener.Start();
         IsRunning = true;
         
-        _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}", 
-            Name, _configuration.Port);
+        if (!string.IsNullOrWhiteSpace(_configuration.Description))
+        {
+            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}\nDescripción: {Description}", 
+                Name, _configuration.Port, _configuration.Description);
+        }
+        else
+        {
+            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}", 
+                Name, _configuration.Port);
+        }
 
         _listenerTask = Task.Run(() => ListenAsync(_cancellationTokenSource.Token), _cancellationTokenSource.Token);
     }
@@ -109,6 +117,32 @@ public class SoapService : IService
 
         try
         {
+            // Leer body de la solicitud antes de procesar
+            var requestBody = await ReadRequestBodyAsync(request);
+            var requestBodyText = requestBody != null
+                ? (requestBody is string str ? str : JsonSerializer.Serialize(requestBody, new JsonSerializerOptions { WriteIndented = true }))
+                : "(vacío)";
+
+            // Log completo de la solicitud
+            var requestHeaders = ExtractHeaders(request);
+            var queryParams = ExtractQueryParameters(request.Url);
+            
+            _logger.LogInformation("=== SOLICITUD SOAP RECIBIDA ===\n" +
+                "Tipo: SOAP\n" +
+                "Servicio: {ServiceName}\n" +
+                "Método: {Method}\n" +
+                "Path: {Path}\n" +
+                "Query: {Query}\n" +
+                "Headers: {Headers}\n" +
+                "Body: {Body}\n" +
+                "================================",
+                Name,
+                request.HttpMethod,
+                request.Url?.PathAndQuery ?? string.Empty,
+                queryParams.Count > 0 ? JsonSerializer.Serialize(queryParams) : "(ninguno)",
+                JsonSerializer.Serialize(requestHeaders),
+                requestBodyText);
+
             var endpoint = FindMatchingEndpoint(request);
             if (endpoint == null)
             {
@@ -161,10 +195,11 @@ public class SoapService : IService
                 return;
             }
 
+            string responseText = string.Empty;
             if (responseBodyToProcess != null)
             {
-                // Crear contexto de la request para Handlebars
-                var requestContext = await CreateRequestContext(request);
+                // Crear contexto de la request para Handlebars (usar body ya leído)
+                var requestContext = await CreateRequestContext(request, endpoint, requestBody);
                 
                 // Procesar template con Handlebars
                 object processedBody;
@@ -181,7 +216,6 @@ public class SoapService : IService
                 }
                 
                 // Serializar respuesta
-                string responseText;
                 if (processedBody is string stringResponse)
                 {
                     // Si es un string, asumir que es XML y enviarlo directamente
@@ -203,8 +237,23 @@ public class SoapService : IService
 
             response.Close();
             
-            _logger.LogInformation("Respuesta SOAP enviada: {Method} {Path} -> {StatusCode}", 
-                request.HttpMethod, request.Url?.PathAndQuery, endpoint.StatusCode);
+            // Log completo de la respuesta
+            var responseHeaders = endpoint.Headers;
+            _logger.LogInformation("=== RESPUESTA SOAP ENVIADA ===\n" +
+                "Tipo: SOAP\n" +
+                "Servicio: {ServiceName}\n" +
+                "Método: {Method}\n" +
+                "Path: {Path}\n" +
+                "StatusCode: {StatusCode}\n" +
+                "Headers: {Headers}\n" +
+                "Body: {Body}\n" +
+                "================================",
+                Name,
+                request.HttpMethod,
+                request.Url?.PathAndQuery ?? string.Empty,
+                endpoint.StatusCode,
+                JsonSerializer.Serialize(responseHeaders),
+                responseText);
         }
         catch (Exception ex)
         {
@@ -358,14 +407,14 @@ public class SoapService : IService
         return headers;
     }
 
-    private async Task<Dictionary<string, object>> CreateRequestContext(HttpListenerRequest request)
+    private async Task<Dictionary<string, object>> CreateRequestContext(HttpListenerRequest request, EndpointConfiguration endpoint, object? preReadBody = null)
     {
-        var body = await ReadRequestBodyAsync(request);
+        var body = preReadBody ?? await ReadRequestBodyAsync(request);
         var queryParams = ExtractQueryParameters(request.Url);
         var headers = ExtractHeaders(request);
 
         // Estructura anidada para que Handlebars pueda acceder como request.method, request.query.param, etc.
-        return new Dictionary<string, object>
+        var context = new Dictionary<string, object>
         {
             ["request"] = new Dictionary<string, object>
             {
@@ -376,5 +425,20 @@ public class SoapService : IService
                 ["body"] = body ?? new object()
             }
         };
+
+        // Agregar parámetros hardcodeados (endpoint tiene prioridad sobre servicio)
+        var parameters = ParametersHelper.CombineParameters(_configuration, endpoint);
+        if (parameters.Count > 0)
+        {
+            context["params"] = parameters;
+        }
+
+        // Agregar información de fecha y hora actual
+        foreach (var kvp in DateTimeContextHelper.CreateNowContext())
+        {
+            context[kvp.Key] = kvp.Value;
+        }
+
+        return context;
     }
 }

@@ -45,10 +45,30 @@ try
     // Crear y registrar servicios
     foreach (var config in configurations)
     {
+        // Verificar si el servicio está habilitado
+        if (!config.Enabled)
+        {
+            logger.LogInformation("Servicio '{ServiceName}' de tipo '{ServiceType}' está deshabilitado y será omitido", 
+                config.Name, config.Type);
+            continue;
+        }
+
         try
         {
             var service = serviceFactory.CreateService(config);
             serviceManager.RegisterService(service);
+            
+            // Mostrar información del servicio incluyendo descripción
+            if (!string.IsNullOrWhiteSpace(config.Description))
+            {
+                logger.LogInformation("Servicio registrado: Tipo={Type}, Nombre={Name}, Puerto={Port}, Descripción={Description}",
+                    config.Type, config.Name, config.Port, config.Description);
+            }
+            else
+            {
+                logger.LogInformation("Servicio registrado: Tipo={Type}, Nombre={Name}, Puerto={Port}",
+                    config.Type, config.Name, config.Port);
+            }
         }
         catch (Exception ex)
         {

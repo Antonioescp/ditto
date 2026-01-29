@@ -1,0 +1,3 @@
+Respuesta TCP recibida: {{request.message}}
+Cliente: {{request.clientAddress}}:{{request.clientPort}}
+Timestamp: {{request.timestamp}}

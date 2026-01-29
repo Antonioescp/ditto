@@ -20,7 +20,6 @@ public class ServiceManager
             throw new ArgumentNullException(nameof(service));
 
         _services.Add(service);
-        _logger.LogInformation("Servicio '{ServiceName}' registrado", service.Name);
     }
 
     public async Task StartAllAsync(CancellationToken cancellationToken = default)

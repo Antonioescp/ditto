@@ -4,7 +4,10 @@ public class ServiceConfiguration
 {
     public string Type { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }  // Descripción opcional del servicio
     public int Port { get; set; }
+    public bool Enabled { get; set; } = true;  // Por defecto habilitado para mantener compatibilidad
+    public Dictionary<string, object>? Parameters { get; set; }  // Parámetros hardcodeados a nivel de servicio (disponibles en Handlebars como {{params.key}})
     public List<EndpointConfiguration> Endpoints { get; set; } = new();
 }
 
@@ -26,6 +29,10 @@ public class EndpointConfiguration
     
     // Campos específicos de COM - Respuestas múltiples secuenciales
     public List<SequentialResponse>? Responses { get; set; }  // Lista de respuestas para enviar secuencialmente (solo COM)
+    
+    // Parámetros hardcodeados a nivel de endpoint (disponibles en Handlebars como {{params.key}})
+    // Tienen prioridad sobre los parámetros a nivel de servicio
+    public Dictionary<string, object>? Parameters { get; set; }
 }
 
 public class SequentialResponse

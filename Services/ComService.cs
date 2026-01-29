@@ -61,8 +61,16 @@ public class ComService : IService
             
             IsRunning = true;
             
-            _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'", 
-                Name, portName);
+            if (!string.IsNullOrWhiteSpace(_configuration.Description))
+            {
+                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'\nDescripción: {Description}", 
+                    Name, portName, _configuration.Description);
+            }
+            else
+            {
+                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'", 
+                    Name, portName);
+            }
         }
         catch (Exception ex)
         {
@@ -146,7 +154,13 @@ public class ComService : IService
     {
         try
         {
-            _logger.LogDebug("Mensaje COM recibido: {Message}", message);
+            _logger.LogInformation("=== SOLICITUD COM RECIBIDA ===\n" +
+                "Tipo: COM\n" +
+                "Servicio: {ServiceName}\n" +
+                "Mensaje: {Message}\n" +
+                "================================",
+                Name,
+                message);
 
             // Encontrar el endpoint que coincide y capturar grupos regex
             var (endpoint, regexMatch) = FindMatchingEndpoint(message);
@@ -169,7 +183,7 @@ public class ComService : IService
             }
 
             // Crear contexto de la request para Handlebars (incluye grupos de captura regex)
-            var requestContext = CreateComRequestContext(message, regexMatch);
+            var requestContext = CreateComRequestContext(message, endpoint, regexMatch);
 
             // Aplicar delay inicial si está configurado (solo para respuesta única)
             if (endpoint.DelayMs.HasValue && endpoint.DelayMs.Value > 0 && (endpoint.Responses == null || endpoint.Responses.Count == 0))
@@ -220,7 +234,7 @@ public class ComService : IService
         return (null, null);
     }
 
-    private Dictionary<string, object> CreateComRequestContext(string message, Match? regexMatch = null)
+    private Dictionary<string, object> CreateComRequestContext(string message, EndpointConfiguration endpoint, Match? regexMatch = null)
     {
         // Intentar parsear el mensaje como JSON si es posible
         object? parsedMessage = null;
@@ -255,10 +269,25 @@ public class ComService : IService
             }
         }
 
-        return new Dictionary<string, object>
+        var context = new Dictionary<string, object>
         {
             ["request"] = requestDict
         };
+
+        // Agregar parámetros hardcodeados (endpoint tiene prioridad sobre servicio)
+        var parameters = ParametersHelper.CombineParameters(_configuration, endpoint);
+        if (parameters.Count > 0)
+        {
+            context["params"] = parameters;
+        }
+
+        // Agregar información de fecha y hora actual
+        foreach (var kvp in DateTimeContextHelper.CreateNowContext())
+        {
+            context[kvp.Key] = kvp.Value;
+        }
+
+        return context;
     }
 
     private async Task SendSingleResponseAsync(EndpointConfiguration endpoint, Dictionary<string, object> requestContext, CancellationToken cancellationToken)
@@ -384,7 +413,13 @@ public class ComService : IService
             if (_serialPort != null && _serialPort.IsOpen)
             {
                 _serialPort.Write(responseText + Environment.NewLine);
-                _logger.LogInformation("Respuesta COM enviada: {Response}", responseText);
+                _logger.LogInformation("=== RESPUESTA COM ENVIADA ===\n" +
+                    "Tipo: COM\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Respuesta: {Response}\n" +
+                    "================================",
+                    Name,
+                    responseText);
             }
         }
     }

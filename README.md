@@ -36,14 +36,28 @@ El archivo de configuración por defecto es `services.json`. Ejemplo de estructu
   {
     "type": "REST",
     "name": "Nombre del Servicio",
+    "description": "Descripción opcional del servicio",
     "port": 8080,
+    "enabled": true,
+    "parameters": {
+      "apiVersion": "1.0",
+      "environment": "development",
+      "defaultTimeout": 30
+    },
     "endpoints": [
       {
         "path": "/api/users",
         "method": "GET",
         "statusCode": 200,
+        "parameters": {
+          "endpointSpecific": "value"
+        },
         "responseBody": {
-          "message": "Respuesta JSON"
+          "message": "Respuesta JSON",
+          "version": "{{params.apiVersion}}",
+          "env": "{{params.environment}}",
+          "timeout": "{{params.defaultTimeout}}",
+          "endpointParam": "{{params.endpointSpecific}}"
         },
         "headers": {
           "Content-Type": "application/json"
@@ -54,6 +68,17 @@ El archivo de configuración por defecto es `services.json`. Ejemplo de estructu
   }
 ]
 ```
+
+### Parámetros de Servicio
+
+#### Parámetros Comunes a Todos los Servicios:
+- `type`: Tipo de servicio (REST, TCP, SOAP, COM)
+- `name`: Nombre del servicio
+- `description`: (Opcional) Descripción del servicio. Se mostrará en los logs al iniciar la aplicación.
+- `port`: Puerto en el que el servicio escuchará
+- `enabled`: (Opcional) Flag booleano para habilitar/deshabilitar el servicio. Por defecto es `true`. Si se establece en `false`, el servicio será omitido al iniciar la aplicación.
+- `parameters`: (Opcional) Diccionario de parámetros hardcodeados a nivel de servicio. Disponibles en Handlebars como `{{params.key}}`. Los parámetros a nivel de endpoint tienen prioridad sobre estos.
+- `endpoints`: Lista de endpoints configurados para el servicio
 
 ### Parámetros de Endpoint
 
@@ -90,6 +115,7 @@ El archivo de configuración por defecto es `services.json`. Ejemplo de estructu
 
 El `responseBody` soporta expresiones Handlebars que permiten generar respuestas dinámicas basadas en la solicitud HTTP. El contexto disponible incluye:
 
+#### Información de la Solicitud:
 - `{{request.method}}`: Método HTTP de la solicitud (GET, POST, etc.)
 - `{{request.path}}`: Ruta absoluta de la solicitud
 - `{{request.query.param}}`: Parámetros de consulta (ej: `{{request.query.id}}`)
@@ -98,18 +124,79 @@ El `responseBody` soporta expresiones Handlebars que permiten generar respuestas
 - `{{request.body.fieldName}}`: Campos específicos del body JSON (ej: `{{request.body.name}}`, `{{request.body.email}}`)
 - `{{#each request.body.array}}...{{/each}}`: Bloque de iteración para recorrer colecciones (ej: `{{#each request.body.users}}{{this.name}}{{/each}}`)
 
+#### Parámetros Hardcodeados:
+- `{{params.key}}`: Parámetros hardcodeados definidos en la configuración. Pueden estar definidos a nivel de servicio o endpoint. Los parámetros a nivel de endpoint tienen prioridad sobre los de servicio.
+  - Ejemplo: Si defines `"parameters": {"apiKey": "12345", "version": "1.0"}` en el servicio, puedes usar `{{params.apiKey}}` y `{{params.version}}` en tus templates.
+
+#### Fecha y Hora Actual:
+- `{{now.date}}`: Fecha actual en formato YYYY-MM-DD (ej: `2024-01-15`)
+- `{{now.dateYYMMDD}}`: Fecha actual en formato YYMMDD (ej: `240115`)
+- `{{now.time}}`: Hora actual en formato HH:mm:ss (ej: `14:30:45`)
+- `{{now.datetime}}`: Fecha y hora actual en formato YYYY-MM-DD HH:mm:ss (ej: `2024-01-15 14:30:45`)
+- `{{now.iso}}`: Fecha y hora actual en formato ISO 8601 (ej: `2024-01-15T14:30:45.1234567+01:00`)
+- `{{now.utcDate}}`: Fecha UTC en formato YYYY-MM-DD
+- `{{now.utcDateYYMMDD}}`: Fecha UTC en formato YYMMDD (ej: `240115`)
+- `{{now.utcTime}}`: Hora UTC en formato HH:mm:ss
+- `{{now.utcDatetime}}`: Fecha y hora UTC en formato YYYY-MM-DD HH:mm:ss
+- `{{now.utcIso}}`: Fecha y hora UTC en formato ISO 8601
+- `{{now.timestamp}}`: Timestamp Unix en segundos (local)
+- `{{now.timestampMs}}`: Timestamp Unix en milisegundos (local)
+- `{{now.utcTimestamp}}`: Timestamp Unix en segundos (UTC)
+- `{{now.utcTimestampMs}}`: Timestamp Unix en milisegundos (UTC)
+- `{{now.year}}`: Año actual (número)
+- `{{now.month}}`: Mes actual (1-12)
+- `{{now.day}}`: Día del mes (1-31)
+- `{{now.hour}}`: Hora actual (0-23)
+- `{{now.minute}}`: Minuto actual (0-59)
+- `{{now.second}}`: Segundo actual (0-59)
+- `{{now.dayOfWeek}}`: Día de la semana (ej: `Monday`, `Tuesday`)
+- `{{now.dayOfYear}}`: Día del año (1-366)
+
 #### Ejemplos Básicos:
 ```json
 {
   "path": "/api/users",
   "method": "GET",
+  "parameters": {
+    "apiKey": "secret-key-123"
+  },
   "responseBody": {
     "message": "Solicitud recibida con método {{request.method}}",
     "path": "{{request.path}}",
-    "userId": "{{request.query.id}}"
+    "userId": "{{request.query.id}}",
+    "apiKey": "{{params.apiKey}}"
   }
 }
 ```
+
+**Ejemplo con parámetros a nivel de servicio y endpoint:**
+```json
+{
+  "type": "REST",
+  "name": "API de Ejemplo",
+  "port": 8080,
+  "parameters": {
+    "apiVersion": "2.0",
+    "environment": "production"
+  },
+  "endpoints": [
+    {
+      "path": "/api/data",
+      "method": "POST",
+      "parameters": {
+        "endpointVersion": "2.1",
+        "environment": "staging"
+      },
+      "responseBody": {
+        "serviceVersion": "{{params.apiVersion}}",
+        "endpointVersion": "{{params.endpointVersion}}",
+        "environment": "{{params.environment}}"
+      }
+    }
+  ]
+}
+```
+**Nota:** En este ejemplo, `{{params.environment}}` será `"staging"` (del endpoint) porque los parámetros de endpoint tienen prioridad sobre los de servicio. `{{params.apiVersion}}` será `"2.0"` (del servicio) porque no está definido en el endpoint.
 
 ### Servicios TCP
 
@@ -122,13 +209,22 @@ Los servicios TCP permiten simular servidores TCP que escuchan conexiones entran
   "type": "TCP",
   "name": "Servicio TCP",
   "port": 9999,
+  "parameters": {
+    "serverId": "TCP-SERVER-001",
+    "protocolVersion": "2.0"
+  },
   "endpoints": [
     {
       "pattern": ".*GET.*",
+      "parameters": {
+        "actionType": "GET"
+      },
       "responseBody": {
-        "action": "GET",
+        "action": "{{params.actionType}}",
         "message": "{{request.message}}",
-        "clientAddress": "{{request.clientAddress}}"
+        "clientAddress": "{{request.clientAddress}}",
+        "serverId": "{{params.serverId}}",
+        "version": "{{params.protocolVersion}}"
       }
     },
     {
@@ -163,11 +259,19 @@ Los servicios TCP soportan extraer valores específicos del mensaje usando **gru
   "type": "TCP",
   "name": "Servicio TCP con Capturas",
   "port": 9999,
+  "parameters": {
+    "systemName": "CommandProcessor",
+    "defaultStatus": "OK"
+  },
   "endpoints": [
     {
       "pattern": "CMD:(?<command>\\w+)\\s+KEY:(?<key>\\w+)\\s+VALUE:(?<value>.*)",
+      "parameters": {
+        "responseStatus": "PROCESSED"
+      },
       "responseBody": {
-        "status": "OK",
+        "status": "{{params.responseStatus}}",
+        "system": "{{params.systemName}}",
         "receivedCommand": "{{request.captures.command}}",
         "key": "{{request.captures.key}}",
         "value": "{{request.captures.value}}",
@@ -207,12 +311,19 @@ Los servicios SOAP permiten simular servicios web SOAP que escuchan peticiones H
   "type": "SOAP",
   "name": "Servicio SOAP",
   "port": 8888,
+  "parameters": {
+    "namespace": "http://example.com/soap",
+    "soapVersion": "1.1"
+  },
   "endpoints": [
     {
       "path": "/soap/GetUser",
       "method": "POST",
       "statusCode": 200,
-      "responseBody": "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetUserResponse><UserId>{{request.body.GetUser.UserId}}</UserId><UserName>{{request.body.GetUser.UserName}}</UserName></GetUserResponse></soap:Body></soap:Envelope>",
+      "parameters": {
+        "operationName": "GetUser"
+      },
+      "responseBody": "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><{{params.operationName}}Response xmlns=\"{{params.namespace}}\"><UserId>{{request.body.GetUser.UserId}}</UserId><UserName>{{request.body.GetUser.UserName}}</UserName><Version>{{params.soapVersion}}</Version></{{params.operationName}}Response></soap:Body></soap:Envelope>",
       "headers": {
         "Content-Type": "text/xml; charset=utf-8"
       }
@@ -259,11 +370,20 @@ Los servicios COM permiten simular servicios de comunicación serial usando puer
   "type": "COM",
   "name": "Servicio COM",
   "port": 9,
+  "parameters": {
+    "deviceId": "COM-DEVICE-001",
+    "firmwareVersion": "1.2.3"
+  },
   "endpoints": [
     {
       "pattern": "CMD:(?<command>\\w+)\\s+KEY:(?<key>\\w+)\\s+VALUE:(?<value>.*)",
+      "parameters": {
+        "responseCode": "SUCCESS"
+      },
       "responseBody": {
-        "status": "OK",
+        "status": "{{params.responseCode}}",
+        "deviceId": "{{params.deviceId}}",
+        "firmware": "{{params.firmwareVersion}}",
         "receivedCommand": "{{request.captures.command}}",
         "key": "{{request.captures.key}}",
         "value": "{{request.captures.value}}",
@@ -320,3 +440,9 @@ Ditto/
 ## Detener la Aplicación
 
 Presione `Ctrl+C` para detener todos los servicios de forma ordenada.
+
+## Licencia
+
+Este proyecto está licenciado bajo la [MIT License](LICENSE).
+
+Copyright (c) 2024 Ditto Contributors
