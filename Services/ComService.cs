@@ -15,19 +15,24 @@ public class ComService : IService
     private readonly ServiceConfiguration _configuration;
     private readonly ILogger<ComService> _logger;
     private readonly ITemplateProcessor _templateProcessor;
+    private readonly ResponsePostProcessorManager? _postProcessorManager;
     private SerialPort? _serialPort;
     private CancellationTokenSource? _cancellationTokenSource;
     private readonly object _lockObject = new object();
-    private string _receivedDataBuffer = string.Empty;
 
     public bool IsRunning { get; private set; }
     public string Name => _configuration.Name;
 
-    public ComService(ServiceConfiguration configuration, ILogger<ComService> logger, ITemplateProcessor templateProcessor)
+    public ComService(
+        ServiceConfiguration configuration, 
+        ILogger<ComService> logger, 
+        ITemplateProcessor templateProcessor,
+        ResponsePostProcessorManager? postProcessorManager = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _templateProcessor = templateProcessor ?? throw new ArgumentNullException(nameof(templateProcessor));
+        _postProcessorManager = postProcessorManager;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -47,10 +52,10 @@ public class ComService : IService
         {
             _serialPort = new SerialPort(portName)
             {
-                BaudRate = 9600,
-                Parity = Parity.None,
-                DataBits = 8,
-                StopBits = StopBits.One,
+                BaudRate = _configuration.BaudRate ?? 9600,
+                Parity = ParseParity(_configuration.Parity),
+                DataBits = _configuration.DataBits ?? 8,
+                StopBits = ParseStopBits(_configuration.StopBits),
                 Handshake = Handshake.None,
                 ReadTimeout = 500,
                 WriteTimeout = 500
@@ -116,6 +121,37 @@ public class ComService : IService
         return _configuration.Port.ToString();
     }
 
+    private Parity ParseParity(string? parity)
+    {
+        if (string.IsNullOrWhiteSpace(parity))
+            return Parity.None;
+
+        return parity.ToUpperInvariant() switch
+        {
+            "NONE" => Parity.None,
+            "ODD" => Parity.Odd,
+            "EVEN" => Parity.Even,
+            "MARK" => Parity.Mark,
+            "SPACE" => Parity.Space,
+            _ => Parity.None
+        };
+    }
+
+    private StopBits ParseStopBits(string? stopBits)
+    {
+        if (string.IsNullOrWhiteSpace(stopBits))
+            return StopBits.One;
+
+        return stopBits.ToUpperInvariant() switch
+        {
+            "NONE" => StopBits.None,
+            "ONE" => StopBits.One,
+            "TWO" => StopBits.Two,
+            "ONEPOINTFIVE" or "1.5" or "1,5" => StopBits.OnePointFive,
+            _ => StopBits.One
+        };
+    }
+
     private async void OnDataReceived(object sender, SerialDataReceivedEventArgs e)
     {
         if (_serialPort == null || !_serialPort.IsOpen || _cancellationTokenSource?.Token.IsCancellationRequested == true)
@@ -123,25 +159,19 @@ public class ComService : IService
 
         try
         {
+            string receivedData;
             lock (_lockObject)
             {
                 if (_serialPort == null || !_serialPort.IsOpen)
                     return;
 
-                _receivedDataBuffer += _serialPort.ReadExisting();
+                receivedData = _serialPort.ReadExisting();
             }
 
-            // Procesar cuando recibimos un salto de línea (común en comunicación serial)
-            // o cuando el buffer tiene suficiente datos
-            if (_receivedDataBuffer.Contains('\n') || _receivedDataBuffer.Contains('\r'))
+            // Procesar todos los mensajes recibidos, sin importar si tienen saltos de línea
+            if (!string.IsNullOrEmpty(receivedData))
             {
-                var message = _receivedDataBuffer.TrimEnd('\r', '\n');
-                _receivedDataBuffer = string.Empty; // Limpiar buffer
-
-                if (!string.IsNullOrWhiteSpace(message))
-                {
-                    _ = Task.Run(() => ProcessMessageAsync(message, _cancellationTokenSource?.Token ?? CancellationToken.None));
-                }
+                _ = Task.Run(() => ProcessMessageAsync(receivedData, _cancellationTokenSource?.Token ?? CancellationToken.None));
             }
         }
         catch (Exception ex)
@@ -164,6 +194,8 @@ public class ComService : IService
 
             // Encontrar el endpoint que coincide y capturar grupos regex
             var (endpoint, regexMatch) = FindMatchingEndpoint(message);
+            var hasMatchingEndpoint = endpoint != null;
+            
             if (endpoint == null)
             {
                 // Si no hay endpoint específico, usar el primero disponible
@@ -172,8 +204,29 @@ public class ComService : IService
 
             if (endpoint == null)
             {
-                _logger.LogWarning("No hay endpoints configurados para el servicio COM '{ServiceName}'", Name);
+                // Log completo de solicitud sin manejador
+                _logger.LogWarning("=== SOLICITUD COM SIN MANEJADOR ===\n" +
+                    "Tipo: COM\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Mensaje: {Message}\n" +
+                    "⚠️  No hay endpoints configurados para este servicio\n" +
+                    "========================================",
+                    Name,
+                    message);
                 return;
+            }
+            
+            // Si no había un endpoint que coincidiera específicamente, loguear advertencia
+            if (!hasMatchingEndpoint)
+            {
+                _logger.LogWarning("=== SOLICITUD COM SIN MANEJADOR ESPECÍFICO ===\n" +
+                    "Tipo: COM\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Mensaje: {Message}\n" +
+                    "⚠️  No se encontró un endpoint que coincida con el patrón. Usando endpoint por defecto.\n" +
+                    "========================================",
+                    Name,
+                    message);
             }
 
             // Validar que responseBody y responseBodyFilePath sean mutuamente exclusivos
@@ -219,7 +272,10 @@ public class ComService : IService
 
             try
             {
-                var match = Regex.Match(message, endpoint.Pattern, RegexOptions.IgnoreCase);
+                // Procesar el pattern con Handlebars para permitir usar parámetros
+                var processedPattern = PatternProcessor.ProcessPattern(endpoint.Pattern, _configuration, endpoint);
+                
+                var match = Regex.Match(message, processedPattern, RegexOptions.IgnoreCase);
                 if (match.Success)
                 {
                     return (endpoint, match);
@@ -317,6 +373,30 @@ public class ComService : IService
             return;
         }
 
+        // Aplicar post-processors si están disponibles
+        if (_postProcessorManager != null)
+        {
+            try
+            {
+                var postProcessorContext = new ResponsePostProcessorContext
+                {
+                    ProcessedResponse = processedBody,
+                    ServiceType = "COM",
+                    ServiceName = Name,
+                    ServiceConfiguration = _configuration,
+                    EndpointConfiguration = endpoint,
+                    RequestContext = requestContext
+                };
+                
+                processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al ejecutar post-processors");
+                // Continuar con la respuesta original si falla el post-procesamiento
+            }
+        }
+
         // Formatear y enviar respuesta
         await SendResponseAsync(processedBody, cancellationToken);
     }
@@ -353,6 +433,30 @@ public class ComService : IService
             {
                 _logger.LogError(ex, "Error al procesar template Handlebars para respuesta secuencial #{Index}", i + 1);
                 continue;
+            }
+
+            // Aplicar post-processors si están disponibles
+            if (_postProcessorManager != null)
+            {
+                try
+                {
+                    var postProcessorContext = new ResponsePostProcessorContext
+                    {
+                        ProcessedResponse = processedBody,
+                        ServiceType = "COM",
+                        ServiceName = Name,
+                        ServiceConfiguration = _configuration,
+                        EndpointConfiguration = null, // Las respuestas secuenciales no tienen endpoint específico
+                        RequestContext = requestContext
+                    };
+                    
+                    processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error al ejecutar post-processors para respuesta secuencial #{Index}", i + 1);
+                    // Continuar con la respuesta original si falla el post-procesamiento
+                }
             }
 
             // Formatear y enviar respuesta

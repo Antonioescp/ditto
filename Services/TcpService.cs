@@ -16,6 +16,7 @@ public class TcpService : IService
     private readonly ServiceConfiguration _configuration;
     private readonly ILogger<TcpService> _logger;
     private readonly ITemplateProcessor _templateProcessor;
+    private readonly ResponsePostProcessorManager? _postProcessorManager;
     private TcpListener? _listener;
     private CancellationTokenSource? _cancellationTokenSource;
     private Task? _listenerTask;
@@ -23,11 +24,16 @@ public class TcpService : IService
     public bool IsRunning { get; private set; }
     public string Name => _configuration.Name;
 
-    public TcpService(ServiceConfiguration configuration, ILogger<TcpService> logger, ITemplateProcessor templateProcessor)
+    public TcpService(
+        ServiceConfiguration configuration, 
+        ILogger<TcpService> logger, 
+        ITemplateProcessor templateProcessor,
+        ResponsePostProcessorManager? postProcessorManager = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _templateProcessor = templateProcessor ?? throw new ArgumentNullException(nameof(templateProcessor));
+        _postProcessorManager = postProcessorManager;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -138,6 +144,8 @@ public class TcpService : IService
 
             // Encontrar el endpoint que coincide y capturar grupos regex
             var (endpoint, regexMatch) = FindMatchingEndpoint(message);
+            var hasMatchingEndpoint = endpoint != null;
+            
             if (endpoint == null)
             {
                 // Si no hay endpoint específico, usar el primero disponible
@@ -146,9 +154,34 @@ public class TcpService : IService
 
             if (endpoint == null)
             {
-                _logger.LogWarning("No hay endpoints configurados para el servicio TCP '{ServiceName}'", Name);
+                // Log completo de solicitud sin manejador
+                _logger.LogWarning("=== SOLICITUD TCP SIN MANEJADOR ===\n" +
+                    "Tipo: TCP\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Cliente: {ClientAddress}\n" +
+                    "Mensaje: {Message}\n" +
+                    "⚠️  No hay endpoints configurados para este servicio\n" +
+                    "========================================",
+                    Name,
+                    clientEndPoint?.ToString() ?? "unknown",
+                    message);
                 client.Close();
                 return;
+            }
+            
+            // Si no había un endpoint que coincidiera específicamente, loguear advertencia
+            if (!hasMatchingEndpoint)
+            {
+                _logger.LogWarning("=== SOLICITUD TCP SIN MANEJADOR ESPECÍFICO ===\n" +
+                    "Tipo: TCP\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Cliente: {ClientAddress}\n" +
+                    "Mensaje: {Message}\n" +
+                    "⚠️  No se encontró un endpoint que coincida con el patrón. Usando endpoint por defecto.\n" +
+                    "========================================",
+                    Name,
+                    clientEndPoint?.ToString() ?? "unknown",
+                    message);
             }
 
             // Validar que responseBody y responseBodyFilePath sean mutuamente exclusivos
@@ -195,6 +228,30 @@ public class TcpService : IService
                 return;
             }
 
+            // Aplicar post-processors si están disponibles
+            if (_postProcessorManager != null)
+            {
+                try
+                {
+                    var postProcessorContext = new ResponsePostProcessorContext
+                    {
+                        ProcessedResponse = processedBody,
+                        ServiceType = "TCP",
+                        ServiceName = Name,
+                        ServiceConfiguration = _configuration,
+                        EndpointConfiguration = endpoint,
+                        RequestContext = requestContext
+                    };
+                    
+                    processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error al ejecutar post-processors");
+                    // Continuar con la respuesta original si falla el post-procesamiento
+                }
+            }
+
             // Formatear y enviar respuesta
             await SendResponseAsync(stream, processedBody, clientEndPoint, cancellationToken);
         }
@@ -220,7 +277,10 @@ public class TcpService : IService
 
             try
             {
-                var match = Regex.Match(message, endpoint.Pattern, RegexOptions.IgnoreCase);
+                // Procesar el pattern con Handlebars para permitir usar parámetros
+                var processedPattern = PatternProcessor.ProcessPattern(endpoint.Pattern, _configuration, endpoint);
+                
+                var match = Regex.Match(message, processedPattern, RegexOptions.IgnoreCase);
                 if (match.Success)
                 {
                     return (endpoint, match);

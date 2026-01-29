@@ -9,6 +9,12 @@ public class ServiceConfiguration
     public bool Enabled { get; set; } = true;  // Por defecto habilitado para mantener compatibilidad
     public Dictionary<string, object>? Parameters { get; set; }  // Parámetros hardcodeados a nivel de servicio (disponibles en Handlebars como {{params.key}})
     public List<EndpointConfiguration> Endpoints { get; set; } = new();
+    
+    // Campos específicos de COM - Configuración de puerto serial
+    public int? BaudRate { get; set; }  // Velocidad de transmisión en baudios (solo COM, por defecto: 9600)
+    public int? DataBits { get; set; }  // Número de bits de datos (solo COM, por defecto: 8)
+    public string? StopBits { get; set; }  // Bits de parada: "None", "One", "Two", "OnePointFive" (solo COM, por defecto: "One")
+    public string? Parity { get; set; }  // Paridad: "None", "Odd", "Even", "Mark", "Space" (solo COM, por defecto: "None")
 }
 
 public class EndpointConfiguration

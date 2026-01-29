@@ -13,6 +13,7 @@ public class RestService : IService
     private readonly ServiceConfiguration _configuration;
     private readonly ILogger<RestService> _logger;
     private readonly ITemplateProcessor _templateProcessor;
+    private readonly ResponsePostProcessorManager? _postProcessorManager;
     private HttpListener? _listener;
     private CancellationTokenSource? _cancellationTokenSource;
     private Task? _listenerTask;
@@ -20,11 +21,16 @@ public class RestService : IService
     public bool IsRunning { get; private set; }
     public string Name => _configuration.Name;
 
-    public RestService(ServiceConfiguration configuration, ILogger<RestService> logger, ITemplateProcessor templateProcessor)
+    public RestService(
+        ServiceConfiguration configuration, 
+        ILogger<RestService> logger, 
+        ITemplateProcessor templateProcessor,
+        ResponsePostProcessorManager? postProcessorManager = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _templateProcessor = templateProcessor ?? throw new ArgumentNullException(nameof(templateProcessor));
+        _postProcessorManager = postProcessorManager;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -147,7 +153,24 @@ public class RestService : IService
             {
                 response.StatusCode = 404;
                 response.Close();
-                _logger.LogWarning("Endpoint no encontrado: {Method} {Path}", request.HttpMethod, request.Url?.PathAndQuery);
+                
+                // Log completo de solicitud sin manejador
+                _logger.LogWarning("=== SOLICITUD REST SIN MANEJADOR ===\n" +
+                    "Tipo: REST\n" +
+                    "Servicio: {ServiceName}\n" +
+                    "Método: {Method}\n" +
+                    "Path: {Path}\n" +
+                    "Query: {Query}\n" +
+                    "Headers: {Headers}\n" +
+                    "Body: {Body}\n" +
+                    "⚠️  No se encontró un endpoint que coincida con esta solicitud\n" +
+                    "========================================",
+                    Name,
+                    request.HttpMethod,
+                    request.Url?.PathAndQuery ?? string.Empty,
+                    queryParams.Count > 0 ? JsonSerializer.Serialize(queryParams) : "(ninguno)",
+                    JsonSerializer.Serialize(requestHeaders),
+                    requestBodyText);
                 return;
             }
 
@@ -203,6 +226,30 @@ public class RestService : IService
                     return;
                 }
                 
+                // Aplicar post-processors si están disponibles
+                if (_postProcessorManager != null)
+                {
+                    try
+                    {
+                        var postProcessorContext = new ResponsePostProcessorContext
+                        {
+                            ProcessedResponse = processedBody,
+                            ServiceType = "REST",
+                            ServiceName = Name,
+                            ServiceConfiguration = _configuration,
+                            EndpointConfiguration = endpoint,
+                            RequestContext = requestContext
+                        };
+                        
+                        processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error al ejecutar post-processors");
+                        // Continuar con la respuesta original si falla el post-procesamiento
+                    }
+                }
+                
                 responseText = JsonSerializer.Serialize(processedBody, new JsonSerializerOptions
                 {
                     WriteIndented = true
@@ -247,8 +294,14 @@ public class RestService : IService
         var requestMethod = request.HttpMethod;
 
         return _configuration.Endpoints.FirstOrDefault(e =>
-            e.Path.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
-            e.Method.Equals(requestMethod, StringComparison.OrdinalIgnoreCase));
+        {
+            // Procesar el path con Handlebars para permitir usar parámetros
+            var processedPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
+            var processedMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
+            
+            return processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
+                   processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     private async Task<object?> ReadRequestBodyAsync(HttpListenerRequest request)

@@ -12,21 +12,64 @@ public class HandlebarsTemplateProcessor : ITemplateProcessor
         if (template == null)
             throw new ArgumentNullException(nameof(template));
 
+        // Si el template es un string directo, procesarlo como template de texto plano
+        // Esto evita problemas con caracteres de control que no son válidos en JSON
+        if (template is string stringTemplate)
+        {
+            try
+            {
+                var stringTemplateCompiled = Handlebars.Compile(stringTemplate);
+                var result = stringTemplateCompiled(context);
+                return result;
+            }
+            catch
+            {
+                // Si falla el procesamiento, retornar el string original
+                return stringTemplate;
+            }
+        }
+
+        // Si el template es un JsonElement que representa un string, extraerlo y procesarlo
+        if (template is JsonElement jsonElement && jsonElement.ValueKind == JsonValueKind.String)
+        {
+            var stringValue = jsonElement.GetString() ?? string.Empty;
+            try
+            {
+                var jsonStringTemplateCompiled = Handlebars.Compile(stringValue);
+                var result = jsonStringTemplateCompiled(context);
+                return result;
+            }
+            catch
+            {
+                return stringValue;
+            }
+        }
+
         // Convertir el template a string JSON
         var templateJson = JsonSerializer.Serialize(template);
         
         // Procesar el template con Handlebars
-        var handlebarsTemplate = Handlebars.Compile(templateJson);
-        var resultJson = handlebarsTemplate(context);
+        var jsonTemplateCompiled = Handlebars.Compile(templateJson);
+        var resultJson = jsonTemplateCompiled(context);
         
-        // Deserializar el resultado JSON de vuelta a objeto
-        var result = JsonSerializer.Deserialize<object>(resultJson, new JsonSerializerOptions
+        // Intentar deserializar el resultado JSON de vuelta a objeto
+        // Si falla (por ejemplo, por caracteres de control), retornar como string
+        try
         {
-            PropertyNameCaseInsensitive = true
-        });
+            var result = JsonSerializer.Deserialize<object>(resultJson, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
 
-        // Procesar recursivamente para deserializar JSON strings anidados
-        return ProcessRecursively(result, context) ?? new object();
+            // Procesar recursivamente para deserializar JSON strings anidados
+            return ProcessRecursively(result, context) ?? new object();
+        }
+        catch (JsonException)
+        {
+            // Si no se puede deserializar (por ejemplo, contiene caracteres de control),
+            // retornar el resultado como string
+            return resultJson;
+        }
     }
 
     private object ProcessRecursively(object? value, object context)

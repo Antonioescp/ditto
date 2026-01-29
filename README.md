@@ -80,27 +80,35 @@ El archivo de configuración por defecto es `services.json`. Ejemplo de estructu
 - `parameters`: (Opcional) Diccionario de parámetros hardcodeados a nivel de servicio. Disponibles en Handlebars como `{{params.key}}`. Los parámetros a nivel de endpoint tienen prioridad sobre estos.
 - `endpoints`: Lista de endpoints configurados para el servicio
 
+#### Parámetros Específicos de COM (Configuración Serial):
+- `baudRate`: (Opcional) Velocidad de transmisión en baudios. Por defecto: `9600`.
+- `dataBits`: (Opcional) Número de bits de datos. Por defecto: `8`.
+- `stopBits`: (Opcional) Bits de parada. Por defecto: `"One"`. Valores: `"None"`, `"One"`, `"Two"`, `"OnePointFive"` o `"1.5"`.
+- `parity`: (Opcional) Tipo de paridad. Por defecto: `"None"`. Valores: `"None"`, `"Odd"`, `"Even"`, `"Mark"`, `"Space"`.
+
 ### Parámetros de Endpoint
 
 #### Para Servicios REST:
-- `path`: Ruta del endpoint (ej: `/api/users`)
-- `method`: Método HTTP (GET, POST, PUT, DELETE, etc.)
+- `path`: Ruta del endpoint (ej: `/api/users`). Soporta Handlebars para usar parámetros (ej: `{{params.apiPrefix}}/users`)
+- `method`: Método HTTP (GET, POST, PUT, DELETE, etc.). Soporta Handlebars para usar parámetros
 - `statusCode`: Código de estado HTTP a devolver
 - `headers`: Diccionario de headers HTTP
 
 #### Para Servicios TCP:
 - `pattern`: Patrón regex opcional para matchear mensajes TCP. Si no se especifica, el endpoint se usa como predeterminado cuando no hay otros matches.
+  - **Soporta Handlebars** para usar parámetros de configuración (ej: `{{params.enq}}`, `{{params.stx}}.*{{params.etx}}`).
   - Puedes usar **grupos de captura nombrados** (ej: `(?<nombreGrupo>patrón)`) para extraer valores del mensaje.
   - Los grupos capturados estarán disponibles en Handlebars como `{{request.captures.nombreGrupo}}`.
 
 #### Para Servicios SOAP:
-- `path`: Ruta del endpoint (ej: `/soap/GetUser`)
-- `method`: Método HTTP (normalmente POST para SOAP)
+- `path`: Ruta del endpoint (ej: `/soap/GetUser`). Soporta Handlebars para usar parámetros (ej: `{{params.soapPath}}/GetUser`)
+- `method`: Método HTTP (normalmente POST para SOAP). Soporta Handlebars para usar parámetros
 - `statusCode`: Código de estado HTTP a devolver
 - `headers`: Diccionario de headers HTTP (Content-Type por defecto es `text/xml; charset=utf-8` si no se especifica)
 
 #### Para Servicios COM:
 - `pattern`: Patrón regex opcional para matchear mensajes COM. Si no se especifica, el endpoint se usa como predeterminado cuando no hay otros matches.
+  - **Soporta Handlebars** para usar parámetros de configuración (ej: `{{params.enq}}`, `{{params.stx}}.*{{params.etx}}`).
   - Puedes usar **grupos de captura nombrados** (ej: `(?<nombreGrupo>patrón)`) para extraer valores del mensaje.
   - Los grupos capturados estarán disponibles en Handlebars como `{{request.captures.nombreGrupo}}`.
 
@@ -127,6 +135,16 @@ El `responseBody` soporta expresiones Handlebars que permiten generar respuestas
 #### Parámetros Hardcodeados:
 - `{{params.key}}`: Parámetros hardcodeados definidos en la configuración. Pueden estar definidos a nivel de servicio o endpoint. Los parámetros a nivel de endpoint tienen prioridad sobre los de servicio.
   - Ejemplo: Si defines `"parameters": {"apiKey": "12345", "version": "1.0"}` en el servicio, puedes usar `{{params.apiKey}}` y `{{params.version}}` en tus templates.
+  - **Soporta objetos anidados**: Puedes definir objetos anidados y acceder a sus propiedades usando notación de punto. Ejemplo:
+    ```json
+    "parameters": {
+      "config": {
+        "apiKey": "12345",
+        "timeout": 30
+      }
+    }
+    ```
+    Y acceder como: `{{params.config.apiKey}}` o `{{params.config.timeout}}`
 
 #### Fecha y Hora Actual:
 - `{{now.date}}`: Fecha actual en formato YYYY-MM-DD (ej: `2024-01-15`)
@@ -198,6 +216,39 @@ El `responseBody` soporta expresiones Handlebars que permiten generar respuestas
 ```
 **Nota:** En este ejemplo, `{{params.environment}}` será `"staging"` (del endpoint) porque los parámetros de endpoint tienen prioridad sobre los de servicio. `{{params.apiVersion}}` será `"2.0"` (del servicio) porque no está definido en el endpoint.
 
+**Ejemplo con objetos anidados:**
+```json
+{
+  "type": "REST",
+  "name": "API con Configuración Anidada",
+  "port": 8080,
+  "parameters": {
+    "database": {
+      "host": "localhost",
+      "port": 5432,
+      "name": "mydb"
+    },
+    "api": {
+      "version": "1.0",
+      "timeout": 30
+    }
+  },
+  "endpoints": [
+    {
+      "path": "/api/info",
+      "method": "GET",
+      "responseBody": {
+        "dbHost": "{{params.database.host}}",
+        "dbPort": "{{params.database.port}}",
+        "dbName": "{{params.database.name}}",
+        "apiVersion": "{{params.api.version}}",
+        "timeout": "{{params.api.timeout}}"
+      }
+    }
+  ]
+}
+```
+
 ### Servicios TCP
 
 Los servicios TCP permiten simular servidores TCP que escuchan conexiones entrantes y responden con datos configurados.
@@ -247,6 +298,57 @@ El contexto disponible en servicios TCP incluye:
 - `{{request.captures.nombreGrupo}}`: Valor capturado de un grupo nombrado en el patrón regex (ej: `{{request.captures.command}}`, `{{request.captures.key}}`)
 
 Si el mensaje recibido es JSON válido, puedes acceder a sus campos usando `{{request.parsedMessage.fieldName}}`.
+
+#### Patrones y Paths con Parámetros:
+
+Los patrones (`pattern`) en servicios TCP y COM, así como los paths y methods en servicios REST y SOAP, soportan expresiones Handlebars para usar parámetros de configuración. Esto permite definir patrones dinámicos basados en valores hardcodeados.
+
+**Ejemplo para COM:**
+```json
+{
+  "type": "COM",
+  "name": "SerialDevice",
+  "parameters": {
+    "stx": "\u0002",
+    "etx": "\u0003",
+    "eot": "\u0004",
+    "enq": "\u0005",
+    "ack": "\u0006",
+    "nak": "\u0015"
+  },
+  "endpoints": [
+    {
+      "pattern": "{{params.enq}}",
+      "responses": [
+        {
+          "responseBody": "{{params.ack}}",
+          "delayMs": 500
+        }
+      ]
+    }
+  ]
+}
+```
+
+En este ejemplo, el patrón `{{params.enq}}` se procesará como el carácter de control ENQ (`\u0005`) antes de hacer el matching. Esto es especialmente útil para protocolos que usan caracteres de control específicos.
+
+**Ejemplo para REST:**
+```json
+{
+  "type": "REST",
+  "name": "API Service",
+  "parameters": {
+    "apiPrefix": "/api/v1"
+  },
+  "endpoints": [
+    {
+      "path": "{{params.apiPrefix}}/users",
+      "method": "GET",
+      "responseBody": { "users": [] }
+    }
+  ]
+}
+```
 
 #### Extracción de Valores con Regex:
 
@@ -370,6 +472,10 @@ Los servicios COM permiten simular servicios de comunicación serial usando puer
   "type": "COM",
   "name": "Servicio COM",
   "port": 9,
+  "baudRate": 115200,
+  "dataBits": 8,
+  "stopBits": "One",
+  "parity": "None",
   "parameters": {
     "deviceId": "COM-DEVICE-001",
     "firmwareVersion": "1.2.3"
@@ -411,9 +517,26 @@ El contexto disponible en servicios COM es similar a TCP pero sin información d
 - Los servicios COM usan puertos seriales (COM1, COM2, COM9, etc.) para comunicación serial.
 - El `port` en la configuración debe ser el número del puerto (ej: `9` para COM9) o el nombre completo (ej: `"COM9"`).
 - Los parámetros seriales por defecto son: 9600 baudios, 8 bits de datos, sin paridad, 1 bit de parada.
-- Los mensajes se procesan cuando se recibe un salto de línea (`\n` o `\r\n`).
+- Puedes configurar los parámetros seriales usando los campos opcionales: `baudRate`, `dataBits`, `stopBits`, y `parity`.
+- Todos los mensajes recibidos se procesan inmediatamente, sin importar si contienen saltos de línea o caracteres simples.
 - Soporta todas las características de TCP: regex matching, grupos de captura, Handlebars, archivos de respuesta, y delays.
 - Los mensajes se pueden parsear como JSON automáticamente si son válidos.
+
+#### Parámetros de Configuración Serial (solo COM):
+
+- `baudRate`: (Opcional) Velocidad de transmisión en baudios. Por defecto: `9600`. Valores comunes: 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200.
+- `dataBits`: (Opcional) Número de bits de datos. Por defecto: `8`. Valores válidos: 5, 6, 7, 8.
+- `stopBits`: (Opcional) Bits de parada. Por defecto: `"One"`. Valores válidos:
+  - `"None"`: Sin bits de parada
+  - `"One"`: Un bit de parada (por defecto)
+  - `"Two"`: Dos bits de parada
+  - `"OnePointFive"` o `"1.5"`: Un bit y medio de parada
+- `parity`: (Opcional) Tipo de paridad. Por defecto: `"None"`. Valores válidos:
+  - `"None"`: Sin paridad (por defecto)
+  - `"Odd"`: Paridad impar
+  - `"Even"`: Paridad par
+  - `"Mark"`: Paridad de marca
+  - `"Space"`: Paridad de espacio
 
 ## Arquitectura
 

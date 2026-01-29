@@ -16,6 +16,16 @@ builder.Logging.SetMinimumLevel(LogLevel.Information);
 // Registrar servicios (DI)
 builder.Services.AddSingleton<IConfigurationLoader, JsonConfigurationLoader>();
 builder.Services.AddSingleton<Ditto.Interfaces.ITemplateProcessor, HandlebarsTemplateProcessor>();
+
+// Registrar post-processors de respuesta (pueden agregarse múltiples)
+// Los usuarios pueden registrar sus propios IResponsePostProcessor aquí
+// Ejemplo:
+// builder.Services.AddSingleton<IResponsePostProcessor, CustomResponsePostProcessor>();
+
+// Registrar el administrador de post-processors (debe registrarse después de los procesadores)
+builder.Services.AddSingleton<ResponsePostProcessorManager>();
+
+// Registrar factory de servicios (debe registrarse después del post-processor manager)
 builder.Services.AddSingleton<IServiceFactory, RestServiceFactory>();
 builder.Services.AddSingleton<ServiceManager>();
 
