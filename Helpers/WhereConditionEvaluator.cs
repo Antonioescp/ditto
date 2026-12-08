@@ -54,12 +54,12 @@ public static class WhereConditionEvaluator
         // Normalizar la ruta: "request.headers" o "request" -> "headers"
         string normalizedPath;
         Dictionary<string, object> contextToSearch;
-        
+
         if (path.StartsWith("request.", StringComparison.OrdinalIgnoreCase))
         {
             normalizedPath = path.Substring("request.".Length);
             // Si el path empieza con "request.", buscar dentro de requestContext["request"]
-            if (requestContext.TryGetValue("request", out var requestObj) && 
+            if (requestContext.TryGetValue("request", out var requestObj) &&
                 requestObj is Dictionary<string, object> requestDict)
             {
                 contextToSearch = requestDict;
@@ -71,8 +71,11 @@ public static class WhereConditionEvaluator
         }
         else if (path.Equals("request", StringComparison.OrdinalIgnoreCase))
         {
-            // Si es "request", la condición debe ser un objeto con sub-rutas
-            return EvaluateNestedCondition(condition, requestContext);
+            // Si es "request", la condición debe ser un objeto con sub-rutas (headers, query, body...)
+            // que se buscan dentro de requestContext["request"]
+            return requestContext.TryGetValue("request", out var nestedRequestObj) &&
+                   nestedRequestObj is Dictionary<string, object> nestedRequestDict &&
+                   EvaluateNestedCondition(condition, nestedRequestDict);
         }
         else
         {
@@ -82,7 +85,7 @@ public static class WhereConditionEvaluator
 
         // Obtener el valor del contexto según la ruta
         var contextValue = GetContextValue(normalizedPath, contextToSearch);
-        
+
         // Evaluar la condición contra el valor del contexto
         return EvaluateConditionValue(condition, contextValue);
     }
