@@ -1,5 +1,8 @@
 # Ditto - Servicio de Simulación de Servicios
 
+[![CI](https://github.com/Antonioescp/ditto/actions/workflows/ci.yml/badge.svg)](https://github.com/Antonioescp/ditto/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Antonioescp/ditto?include_prereleases)](https://github.com/Antonioescp/ditto/releases)
+
 Ditto es una herramienta de consola desarrollada en C# que permite simular diferentes tipos de servicios (REST, TCP, SOAP, COM) mediante archivos de configuración.
 
 ## Características
@@ -758,6 +761,36 @@ Ditto/
 ## Detener la Aplicación
 
 Presione `Ctrl+C` para detener todos los servicios de forma ordenada.
+
+## Desarrollo
+
+```bash
+dotnet restore Ditto.sln
+dotnet format Ditto.sln --verify-no-changes   # lint
+dotnet build Ditto.sln -warnaserror
+dotnet test Ditto.sln
+```
+
+### Integración continua
+
+El workflow [`CI`](.github/workflows/ci.yml) corre en cada push a `master` y en cada pull request:
+
+- **Lint**: `dotnet format --verify-no-changes` con las reglas de `.editorconfig`.
+- **Build y pruebas** en Ubuntu y Windows, con los warnings tratados como errores.
+- **Dependencias**: falla si algún paquete NuGet tiene vulnerabilidades conocidas.
+
+### Releases
+
+Las versiones siguen [versionado semántico](https://semver.org/lang/es/). Mientras la API no sea estable, la versión mayor es `0` y se publican como pre-release con el sufijo `-beta`.
+
+Para publicar una versión basta con subir un tag:
+
+```bash
+git tag -a v0.2.0-beta -m "v0.2.0-beta"
+git push origin v0.2.0-beta
+```
+
+El workflow [`Release`](.github/workflows/release.yml) valida el tag, ejecuta la verificación completa, publica ejecutables autocontenidos (`win-x64`, `linux-x64`, `osx-x64`, `osx-arm64`) y crea el release en GitHub con los `.zip` y sus checksums SHA-256. Los tags con sufijo (`-beta`, `-rc.1`...) se marcan como pre-release.
 
 ## Licencia
 

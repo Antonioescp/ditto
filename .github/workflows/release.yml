@@ -1,0 +1,113 @@
+name: Release
+
+# Se ejecuta al subir un tag con versionado semántico, por ejemplo:
+#   v0.1.0-beta, v0.2.0-beta.1, v1.0.0
+# Los tags con sufijo (-beta, -rc...) se publican como pre-release.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_VERSION: 8.0.x
+
+jobs:
+  version:
+    name: Validar versión
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.semver.outputs.version }}
+      prerelease: ${{ steps.semver.outputs.prerelease }}
+    steps:
+      - id: semver
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          SEMVER_REGEX='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$TAG" =~ $SEMVER_REGEX ]]; then
+            echo "::error::El tag '$TAG' no sigue versionado semántico (vMAJOR.MINOR.PATCH[-prerelease])"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Versión: $VERSION"
+
+  ci:
+    name: Verificación
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publicar ${{ matrix.rid }}
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        rid: [win-x64, linux-x64, osx-x64, osx-arm64]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Publicar ejecutable autocontenido
+        run: >
+          dotnet publish Ditto.csproj -c Release -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ env.VERSION }}
+          -o out/ditto-${{ env.VERSION }}-${{ matrix.rid }}
+
+      - name: Empaquetar
+        shell: bash
+        run: |
+          NAME="ditto-${VERSION}-${{ matrix.rid }}"
+          cp README.md POST_PROCESSORS.md LICENSE "out/$NAME/"
+          rm -f out/$NAME/*.pdb
+          cd out
+          zip -qr "$NAME.zip" "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ditto-${{ matrix.rid }}
+          path: out/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Crear release en GitHub
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum *.zip > SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Ditto ${{ needs.version.outputs.version }}
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
