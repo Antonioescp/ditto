@@ -39,6 +39,9 @@ public class EndpointConfiguration
     // Parámetros hardcodeados a nivel de endpoint (disponibles en Handlebars como {{params.key}})
     // Tienen prioridad sobre los parámetros a nivel de servicio
     public Dictionary<string, object>? Parameters { get; set; }
+    
+    // Condiciones de filtrado (principalmente para SOAP, permite filtrar por headers como SOAPAction)
+    public WhereCondition? Where { get; set; }
 }
 
 public class SequentialResponse

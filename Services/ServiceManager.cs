@@ -26,10 +26,34 @@ public class ServiceManager
     {
         _logger.LogInformation("Iniciando {Count} servicios...", _services.Count);
 
-        var tasks = _services.Select(service => service.StartAsync(cancellationToken));
-        await Task.WhenAll(tasks);
+        // Un servicio que no arranca (por ejemplo, su puerto lo ocupa otro proceso) no debe tumbar a los demás.
+        var tasks = _services.Select(service => StartServiceAsync(service, cancellationToken));
+        var started = await Task.WhenAll(tasks);
+        var failed = started.Count(ok => !ok);
 
-        _logger.LogInformation("Todos los servicios han sido iniciados");
+        if (failed == 0)
+        {
+            _logger.LogInformation("Todos los servicios han sido iniciados");
+        }
+        else
+        {
+            _logger.LogWarning("Se iniciaron {Started} de {Count} servicios; {Failed} no pudieron iniciar (ver errores arriba)",
+                _services.Count - failed, _services.Count, failed);
+        }
+    }
+
+    private async Task<bool> StartServiceAsync(IService service, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await service.StartAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "No se pudo iniciar el servicio '{ServiceName}': {Message}", service.Name, ex.Message);
+            return false;
+        }
     }
 
     public async Task StopAllAsync(CancellationToken cancellationToken = default)

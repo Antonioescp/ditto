@@ -118,6 +118,7 @@ El archivo de configuración por defecto es `services.json`. Ejemplo de estructu
 - `responseBody`: Objeto JSON que será la respuesta. Soporta expresiones Handlebars para generar respuestas dinámicas basadas en la solicitud. **Mutuamente exclusivo con `responseBodyFilePath`**.
 - `responseBodyFilePath`: Ruta a un archivo JSON que contiene el cuerpo de la respuesta. El archivo puede contener expresiones Handlebars. Si la ruta es relativa, se busca desde el directorio de trabajo actual. **Mutuamente exclusivo con `responseBody`**.
 - `delayMs`: Delay opcional en milisegundos antes de responder
+- `where`: Condiciones opcionales de filtrado basadas en el contexto de la solicitud. Permite filtrar solicitudes por headers, query parameters, body, etc. Ver sección "Filtrado con Condiciones `where`" para más detalles.
 
 ### Templates Handlebars
 
@@ -164,8 +165,10 @@ El `responseBody` soporta expresiones Handlebars que permiten generar respuestas
 - `{{now.year}}`: Año actual (número)
 - `{{now.month}}`: Mes actual (1-12)
 - `{{now.day}}`: Día del mes (1-31)
-- `{{now.hour}}`: Hora actual (0-23)
-- `{{now.minute}}`: Minuto actual (0-59)
+- `{{now.hour}}`: Hora actual (0-23, sin cero a la izquierda)
+- `{{now.minute}}`: Minuto actual (0-59, sin cero a la izquierda)
+- `{{now.timeHHMM}}`: Hora y minuto con ceros a la izquierda (`0905`). Úsalo en mensajes de ancho fijo en vez de `{{now.hour}}{{now.minute}}`
+- `{{now.timeHHMMSS}}`: Hora, minuto y segundo con ceros a la izquierda (`090507`)
 - `{{now.second}}`: Segundo actual (0-59)
 - `{{now.dayOfWeek}}`: Día de la semana (ej: `Monday`, `Tuesday`)
 - `{{now.dayOfYear}}`: Día del año (1-366)
@@ -443,6 +446,198 @@ Los servicios SOAP permiten simular servicios web SOAP que escuchan peticiones H
   ]
 }
 ```
+
+#### Filtrado con Condiciones `where`:
+
+El campo `where` permite filtrar solicitudes basándose en cualquier parte del contexto de la solicitud (headers, query parameters, body, etc.). Esto es útil cuando múltiples endpoints comparten el mismo path/method o pattern, y necesitas diferenciarlos por otros criterios.
+
+**Sintaxis:**
+
+El campo `where` acepta rutas al contexto de la solicitud usando la sintaxis `request.ruta`. Las rutas disponibles dependen del tipo de servicio:
+
+- **REST/SOAP**: `request.headers`, `request.query`, `request.body`, `request.method`, `request.path`
+- **TCP/COM**: `request.message`, `request.parsedMessage`, `request.captures`, `request.clientAddress`
+
+**Ejemplo para SOAP (filtrado por SOAPAction):**
+
+```json
+{
+  "type": "SOAP",
+  "name": "Servicio SOAP con Filtrado",
+  "port": 8888,
+  "endpoints": [
+    {
+      "path": "/soap/service",
+      "method": "POST",
+      "where": {
+        "request.headers": {
+          "SOAPAction": {
+            "equals": "\"http://example.com/GetUser\""
+          }
+        }
+      },
+      "responseBody": "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetUserResponse><UserId>123</UserId></GetUserResponse></soap:Body></soap:Envelope>"
+    },
+    {
+      "path": "/soap/service",
+      "method": "POST",
+      "where": {
+        "request.headers": {
+          "SOAPAction": {
+            "equals": "\"http://example.com/GetProduct\""
+          }
+        }
+      },
+      "responseBody": "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetProductResponse><ProductId>456</ProductId></GetProductResponse></soap:Body></soap:Envelope>"
+    }
+  ]
+}
+```
+
+**Ejemplo para REST (filtrado por header y query parameter):**
+
+```json
+{
+  "type": "REST",
+  "name": "API Service",
+  "port": 8080,
+  "endpoints": [
+    {
+      "path": "/api/users",
+      "method": "GET",
+      "where": {
+        "request.headers": {
+          "Authorization": {
+            "startsWith": "Bearer "
+          }
+        },
+        "request.query": {
+          "role": {
+            "equals": "admin"
+          }
+        }
+      },
+      "responseBody": { "users": ["admin1", "admin2"] }
+    },
+    {
+      "path": "/api/users",
+      "method": "GET",
+      "where": {
+        "request.query": {
+          "role": {
+            "equals": "user"
+          }
+        }
+      },
+      "responseBody": { "users": ["user1", "user2"] }
+    }
+  ]
+}
+```
+
+**Ejemplo para TCP (filtrado por contenido del mensaje):**
+
+```json
+{
+  "type": "TCP",
+  "name": "TCP Service",
+  "port": 9999,
+  "endpoints": [
+    {
+      "pattern": ".*",
+      "where": {
+        "request.message": {
+          "startsWith": "CMD:"
+        }
+      },
+      "responseBody": { "status": "command_received" }
+    },
+    {
+      "pattern": ".*",
+      "where": {
+        "request.message": {
+          "contains": "QUERY"
+        }
+      },
+      "responseBody": { "status": "query_received" }
+    }
+  ]
+}
+```
+
+**Operadores disponibles:**
+
+- **`equals`** o **`equal`**: Coincidencia exacta (case-insensitive)
+  ```json
+  "where": {
+    "request.headers": {
+      "Content-Type": {
+        "equals": "application/json"
+      }
+    }
+  }
+  ```
+
+- **`contains`**: El valor debe contener el texto especificado
+  ```json
+  "where": {
+    "request.headers": {
+      "User-Agent": {
+        "contains": "Chrome"
+      }
+    }
+  }
+  ```
+
+- **`startsWith`**: El valor debe comenzar con el texto especificado
+  ```json
+  "where": {
+    "request.headers": {
+      "Authorization": {
+        "startsWith": "Bearer "
+      }
+    }
+  }
+  ```
+
+- **`endsWith`**: El valor debe terminar con el texto especificado
+  ```json
+  "where": {
+    "request.message": {
+      "endsWith": "\r\n"
+      }
+    }
+  }
+  ```
+
+- **`regex`**: Coincidencia con expresión regular
+  ```json
+  "where": {
+    "request.headers": {
+      "SOAPAction": {
+        "regex": ".*GetUser.*"
+      }
+    }
+  }
+  ```
+
+**Sintaxis alternativa (anidada):**
+
+También puedes usar una sintaxis más anidada:
+
+```json
+"where": {
+  "request": {
+    "headers": {
+      "SOAPAction": {
+        "equals": "SomeValue"
+      }
+    }
+  }
+}
+```
+
+**Nota:** El campo `where` es opcional y está disponible para todos los tipos de servicios (REST, SOAP, TCP, COM). Si no se especifica, el endpoint se evaluará solo por `path`/`method` (REST/SOAP) o `pattern` (TCP/COM).
 
 #### Contexto Handlebars para SOAP:
 

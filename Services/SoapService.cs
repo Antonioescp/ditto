@@ -45,8 +45,9 @@ public class SoapService : IService
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new HttpListener();
         
-        var prefix = $"http://localhost:{_configuration.Port}/";
-        _listener.Prefixes.Add(prefix);
+        // Agregar prefijos para localhost y 127.0.0.1 para aceptar ambos
+        _listener.Prefixes.Add($"http://localhost:{_configuration.Port}/");
+        _listener.Prefixes.Add($"http://127.0.0.1:{_configuration.Port}/");
         
         _listener.Start();
         IsRunning = true;
@@ -149,29 +150,43 @@ public class SoapService : IService
                 JsonSerializer.Serialize(requestHeaders),
                 requestBodyText);
 
-            var endpoint = FindMatchingEndpoint(request);
+            var endpoint = await FindMatchingEndpointAsync(request, requestBody);
             if (endpoint == null)
             {
                 response.StatusCode = 404;
                 response.Close();
                 
+                // Listar endpoints configurados para ayudar en el debugging
+                var configuredEndpoints = _configuration.Endpoints.Select(e => 
+                {
+                    var epPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
+                    var epMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
+                    return $"  - Path: {epPath}, Method: {epMethod}";
+                }).ToList();
+                
+                var endpointsInfo = configuredEndpoints.Count > 0 
+                    ? string.Join("\n", configuredEndpoints)
+                    : "  (ningún endpoint configurado)";
+                
                 // Log completo de solicitud sin manejador
                 _logger.LogWarning("=== SOLICITUD SOAP SIN MANEJADOR ===\n" +
                     "Tipo: SOAP\n" +
                     "Servicio: {ServiceName}\n" +
-                    "Método: {Method}\n" +
-                    "Path: {Path}\n" +
+                    "Método solicitado: {Method}\n" +
+                    "Path solicitado: {Path}\n" +
                     "Query: {Query}\n" +
                     "Headers: {Headers}\n" +
                     "Body: {Body}\n" +
                     "⚠️  No se encontró un endpoint que coincida con esta solicitud\n" +
+                    "Endpoints configurados:\n{Endpoints}\n" +
                     "========================================",
                     Name,
                     request.HttpMethod,
-                    request.Url?.PathAndQuery ?? string.Empty,
+                    request.Url?.AbsolutePath ?? string.Empty,
                     queryParams.Count > 0 ? JsonSerializer.Serialize(queryParams) : "(ninguno)",
                     JsonSerializer.Serialize(requestHeaders),
-                    requestBodyText);
+                    requestBodyText,
+                    endpointsInfo);
                 return;
             }
 
@@ -310,10 +325,13 @@ public class SoapService : IService
         }
     }
 
-    private EndpointConfiguration? FindMatchingEndpoint(HttpListenerRequest request)
+    private async Task<EndpointConfiguration?> FindMatchingEndpointAsync(HttpListenerRequest request, object? requestBody = null)
     {
         var requestPath = request.Url?.AbsolutePath ?? string.Empty;
         var requestMethod = request.HttpMethod;
+        
+        // Crear contexto de solicitud para evaluar condiciones where
+        var requestContext = await CreateRequestContext(request, new EndpointConfiguration(), requestBody);
 
         return _configuration.Endpoints.FirstOrDefault(e =>
         {
@@ -321,8 +339,61 @@ public class SoapService : IService
             var processedPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
             var processedMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
             
-            return processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
-                   processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase);
+            // Si el path procesado parece una URL completa, extraer solo la parte del path
+            if (Uri.TryCreate(processedPath, UriKind.Absolute, out var uri))
+            {
+                processedPath = uri.AbsolutePath;
+            }
+            
+            // Verificar coincidencia de path
+            var pathMatches = processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase);
+            if (!pathMatches)
+            {
+                _logger.LogDebug("Endpoint path no coincide: esperado '{ExpectedPath}', recibido '{ReceivedPath}'", 
+                    processedPath, requestPath);
+                return false;
+            }
+            
+            // Verificar método: si el endpoint está en "GET" (por defecto), aceptar también POST (habitual en SOAP)
+            var methodMatches = processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase) ||
+                (processedMethod.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
+                 requestMethod.Equals("POST", StringComparison.OrdinalIgnoreCase));
+            
+            if (!methodMatches)
+            {
+                _logger.LogDebug("Endpoint method no coincide: esperado '{ExpectedMethod}', recibido '{ReceivedMethod}'", 
+                    processedMethod, requestMethod);
+                return false;
+            }
+            
+            // Evaluar condiciones "where" si están definidas (usando el contexto completo de la solicitud)
+            var whereMatches = WhereConditionEvaluator.Evaluate(e.Where, requestContext);
+            if (!whereMatches)
+            {
+                // Log detallado de la evaluación de where (headers puede ser Dictionary<string, string>)
+                var soapActionValue = "(no encontrado)";
+                if (requestContext.TryGetValue("request", out var reqObj) && reqObj is Dictionary<string, object> reqDict
+                    && reqDict.TryGetValue("headers", out var headersObj))
+                {
+                    if (headersObj is Dictionary<string, string> headersStr)
+                    {
+                        var key = headersStr.Keys.FirstOrDefault(k => string.Equals(k, "SOAPAction", StringComparison.OrdinalIgnoreCase));
+                        soapActionValue = key != null ? (headersStr[key] ?? "(null)") : "(no encontrado)";
+                    }
+                    else if (headersObj is Dictionary<string, object> headersObjDict)
+                    {
+                        var key = headersObjDict.Keys.FirstOrDefault(k => string.Equals(k, "SOAPAction", StringComparison.OrdinalIgnoreCase));
+                        soapActionValue = key != null ? (headersObjDict[key]?.ToString() ?? "(null)") : "(no encontrado)";
+                    }
+                }
+                
+                _logger.LogWarning("Endpoint where condition no coincide para path '{Path}' y method '{Method}'. " +
+                    "SOAPAction recibido: '{SOAPAction}'. Condición where: {WhereCondition}", 
+                    processedPath, processedMethod, soapActionValue,
+                    e.Where != null ? JsonSerializer.Serialize(e.Where) : "(ninguna)");
+            }
+            
+            return whereMatches;
         });
     }
 
@@ -453,7 +524,15 @@ public class SoapService : IService
         {
             if (key != null)
             {
-                headers[key] = request.Headers[key] ?? string.Empty;
+                var value = request.Headers[key] ?? string.Empty;
+                
+                // Normalizar SOAPAction: remover comillas si están presentes
+                if (key.Equals("SOAPAction", StringComparison.OrdinalIgnoreCase))
+                {
+                    value = value.Trim('"', '\'');
+                }
+                
+                headers[key] = value;
             }
         }
 

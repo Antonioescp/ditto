@@ -17,6 +17,9 @@ public static class DateTimeContextHelper
                 // Fecha y hora local
                 ["date"] = now.ToString("yyyy-MM-dd"),
                 ["dateYYMMDD"] = now.ToString("yyMMdd"),
+                // Hora con ceros a la izquierda, para mensajes de ancho fijo
+                ["timeHHMM"] = now.ToString("HHmm"),
+                ["timeHHMMSS"] = now.ToString("HHmmss"),
                 ["time"] = now.ToString("HH:mm:ss"),
                 ["datetime"] = now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["iso"] = now.ToString("O"),

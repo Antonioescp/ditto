@@ -44,8 +44,9 @@ public class RestService : IService
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new HttpListener();
         
-        var prefix = $"http://localhost:{_configuration.Port}/";
-        _listener.Prefixes.Add(prefix);
+        // Agregar prefijos para localhost y 127.0.0.1 para aceptar ambos
+        _listener.Prefixes.Add($"http://localhost:{_configuration.Port}/");
+        _listener.Prefixes.Add($"http://127.0.0.1:{_configuration.Port}/");
         
         _listener.Start();
         IsRunning = true;
@@ -148,7 +149,7 @@ public class RestService : IService
                 JsonSerializer.Serialize(requestHeaders),
                 requestBodyText);
 
-            var endpoint = FindMatchingEndpoint(request);
+            var endpoint = await FindMatchingEndpointAsync(request, requestBody);
             if (endpoint == null)
             {
                 response.StatusCode = 404;
@@ -288,10 +289,13 @@ public class RestService : IService
         }
     }
 
-    private EndpointConfiguration? FindMatchingEndpoint(HttpListenerRequest request)
+    private async Task<EndpointConfiguration?> FindMatchingEndpointAsync(HttpListenerRequest request, object? requestBody = null)
     {
         var requestPath = request.Url?.AbsolutePath ?? string.Empty;
         var requestMethod = request.HttpMethod;
+        
+        // Crear contexto de solicitud para evaluar condiciones where
+        var requestContext = await CreateRequestContext(request, new EndpointConfiguration(), requestBody);
 
         return _configuration.Endpoints.FirstOrDefault(e =>
         {
@@ -299,8 +303,15 @@ public class RestService : IService
             var processedPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
             var processedMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
             
-            return processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
-                   processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase);
+            // Verificar coincidencia de path y method
+            var pathAndMethodMatch = processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
+                                     processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase);
+            
+            if (!pathAndMethodMatch)
+                return false;
+            
+            // Evaluar condiciones "where" si están definidas (usando el contexto completo de la solicitud)
+            return WhereConditionEvaluator.Evaluate(e.Where, requestContext);
         });
     }
 

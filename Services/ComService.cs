@@ -55,10 +55,7 @@ public class ComService : IService
                 BaudRate = _configuration.BaudRate ?? 9600,
                 Parity = ParseParity(_configuration.Parity),
                 DataBits = _configuration.DataBits ?? 8,
-                StopBits = ParseStopBits(_configuration.StopBits),
-                Handshake = Handshake.None,
-                ReadTimeout = 500,
-                WriteTimeout = 500
+                StopBits = ParseStopBits(_configuration.StopBits)
             };
 
             _serialPort.DataReceived += OnDataReceived;
@@ -193,14 +190,8 @@ public class ComService : IService
                 message);
 
             // Encontrar el endpoint que coincide y capturar grupos regex
-            var (endpoint, regexMatch) = FindMatchingEndpoint(message);
+            var (endpoint, regexMatch) = await FindMatchingEndpointAsync(message);
             var hasMatchingEndpoint = endpoint != null;
-            
-            if (endpoint == null)
-            {
-                // Si no hay endpoint específico, usar el primero disponible
-                endpoint = _configuration.Endpoints.FirstOrDefault();
-            }
 
             if (endpoint == null)
             {
@@ -223,10 +214,11 @@ public class ComService : IService
                     "Tipo: COM\n" +
                     "Servicio: {ServiceName}\n" +
                     "Mensaje: {Message}\n" +
-                    "⚠️  No se encontró un endpoint que coincida con el patrón. Usando endpoint por defecto.\n" +
+                    "⚠️  No se encontró un endpoint que coincida con el patrón. La respuesta no será manejada.\n" +
                     "========================================",
                     Name,
                     message);
+                return;
             }
 
             // Validar que responseBody y responseBodyFilePath sean mutuamente exclusivos
@@ -261,7 +253,7 @@ public class ComService : IService
         }
     }
 
-    private (EndpointConfiguration? endpoint, Match? match) FindMatchingEndpoint(string message)
+    private async Task<(EndpointConfiguration? endpoint, Match? match)> FindMatchingEndpointAsync(string message)
     {
         foreach (var endpoint in _configuration.Endpoints)
         {
@@ -278,7 +270,14 @@ public class ComService : IService
                 var match = Regex.Match(message, processedPattern, RegexOptions.IgnoreCase);
                 if (match.Success)
                 {
-                    return (endpoint, match);
+                    // Crear contexto de solicitud para evaluar condiciones where
+                    var requestContext = CreateComRequestContext(message, endpoint, match);
+                    
+                    // Evaluar condiciones "where" si están definidas
+                    if (WhereConditionEvaluator.Evaluate(endpoint.Where, requestContext))
+                    {
+                        return (endpoint, match);
+                    }
                 }
             }
             catch (ArgumentException ex)
@@ -514,9 +513,9 @@ public class ComService : IService
         // Enviar respuesta al puerto serial
         lock (_lockObject)
         {
-            if (_serialPort != null && _serialPort.IsOpen)
+            if (_serialPort is { IsOpen: true })
             {
-                _serialPort.Write(responseText + Environment.NewLine);
+                _serialPort.Write(responseText);
                 _logger.LogInformation("=== RESPUESTA COM ENVIADA ===\n" +
                     "Tipo: COM\n" +
                     "Servicio: {ServiceName}\n" +
