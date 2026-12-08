@@ -14,7 +14,7 @@ public interface IResponsePostProcessor
     /// <param name="context">Contexto que contiene información sobre la respuesta, servicio, endpoint, etc.</param>
     /// <returns>La respuesta procesada (puede ser modificada o la misma)</returns>
     Task<object> ProcessAsync(ResponsePostProcessorContext context);
-    
+
     /// <summary>
     /// Determina si este procesador debe ejecutarse para el servicio/endpoint dado.
     /// </summary>

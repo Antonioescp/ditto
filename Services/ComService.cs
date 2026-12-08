@@ -1,4 +1,5 @@
 using System.IO.Ports;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -6,7 +7,6 @@ using Ditto.Helpers;
 using Ditto.Interfaces;
 using Ditto.Models;
 using Microsoft.Extensions.Logging;
-using System.Linq;
 
 namespace Ditto.Services;
 
@@ -24,8 +24,8 @@ public class ComService : IService
     public string Name => _configuration.Name;
 
     public ComService(
-        ServiceConfiguration configuration, 
-        ILogger<ComService> logger, 
+        ServiceConfiguration configuration,
+        ILogger<ComService> logger,
         ITemplateProcessor templateProcessor,
         ResponsePostProcessorManager? postProcessorManager = null)
     {
@@ -44,10 +44,10 @@ public class ComService : IService
         }
 
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        
+
         // El port ahora es el nombre del puerto serial (COM1, COM9, etc.)
         var portName = GetPortName();
-        
+
         try
         {
             _serialPort = new SerialPort(portName)
@@ -60,17 +60,17 @@ public class ComService : IService
 
             _serialPort.DataReceived += OnDataReceived;
             _serialPort.Open();
-            
+
             IsRunning = true;
-            
+
             if (!string.IsNullOrWhiteSpace(_configuration.Description))
             {
-                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'\nDescripción: {Description}", 
+                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'\nDescripción: {Description}",
                     Name, portName, _configuration.Description);
             }
             else
             {
-                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'", 
+                _logger.LogInformation("Servicio COM '{ServiceName}' iniciado en puerto serial '{PortName}'",
                     Name, portName);
             }
         }
@@ -104,7 +104,7 @@ public class ComService : IService
         }
 
         IsRunning = false;
-        
+
         _logger.LogInformation("Servicio COM '{ServiceName}' detenido", Name);
     }
 
@@ -206,7 +206,7 @@ public class ComService : IService
                     message);
                 return;
             }
-            
+
             // Si no había un endpoint que coincidiera específicamente, loguear advertencia
             if (!hasMatchingEndpoint)
             {
@@ -266,13 +266,13 @@ public class ComService : IService
             {
                 // Procesar el pattern con Handlebars para permitir usar parámetros
                 var processedPattern = PatternProcessor.ProcessPattern(endpoint.Pattern, _configuration, endpoint);
-                
+
                 var match = Regex.Match(message, processedPattern, RegexOptions.IgnoreCase);
                 if (match.Success)
                 {
                     // Crear contexto de solicitud para evaluar condiciones where
                     var requestContext = CreateComRequestContext(message, endpoint, match);
-                    
+
                     // Evaluar condiciones "where" si están definidas
                     if (WhereConditionEvaluator.Evaluate(endpoint.Where, requestContext))
                     {
@@ -386,7 +386,7 @@ public class ComService : IService
                     EndpointConfiguration = endpoint,
                     RequestContext = requestContext
                 };
-                
+
                 processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
             }
             catch (Exception ex)
@@ -448,7 +448,7 @@ public class ComService : IService
                         EndpointConfiguration = null, // Las respuestas secuenciales no tienen endpoint específico
                         RequestContext = requestContext
                     };
-                    
+
                     processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
                 }
                 catch (Exception ex)

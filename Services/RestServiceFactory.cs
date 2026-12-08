@@ -11,7 +11,7 @@ public class RestServiceFactory : IServiceFactory
     private readonly ResponsePostProcessorManager? _postProcessorManager;
 
     public RestServiceFactory(
-        ILoggerFactory loggerFactory, 
+        ILoggerFactory loggerFactory,
         ITemplateProcessor templateProcessor,
         ResponsePostProcessorManager? postProcessorManager = null)
     {

@@ -1,6 +1,6 @@
+using System.Text.Json;
 using Ditto.Interfaces;
 using Ditto.Models;
-using System.Text.Json;
 
 namespace Ditto.Examples;
 
@@ -23,7 +23,7 @@ public class TimestampResponsePostProcessor : IResponsePostProcessor
                     var jsonElement = JsonSerializer.Deserialize<JsonElement>(stringResponse);
                     if (jsonElement.ValueKind == JsonValueKind.Object)
                     {
-                        responseDict = JsonSerializer.Deserialize<Dictionary<string, object>>(stringResponse) 
+                        responseDict = JsonSerializer.Deserialize<Dictionary<string, object>>(stringResponse)
                             ?? new Dictionary<string, object>();
                     }
                     else
@@ -82,7 +82,7 @@ public class EncryptionResponsePostProcessor : IResponsePostProcessor
     {
         // Procesar solo servicios COM con nombre que contenga "Secure"
         // Ejemplo: solo procesar servicios que requieren encriptación
-        return serviceType.Equals("COM", StringComparison.OrdinalIgnoreCase) 
+        return serviceType.Equals("COM", StringComparison.OrdinalIgnoreCase)
             && serviceName.Contains("Secure", StringComparison.OrdinalIgnoreCase);
     }
 }

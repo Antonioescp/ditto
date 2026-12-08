@@ -1,0 +1,8 @@
+# Fines de línea LF en el repositorio y en todas las plataformas,
+# para que `dotnet format` dé el mismo resultado en Windows y en el CI.
+* text=auto eol=lf
+
+*.sln text eol=crlf
+*.rar binary
+*.zip binary
+*.png binary

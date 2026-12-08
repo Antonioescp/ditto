@@ -59,7 +59,7 @@ public static class ResponseFileLoader
             }
             return ParseResponseFileContent(fileContent);
         }
-        
+
         return endpoint.ResponseBody;
     }
 
@@ -79,7 +79,7 @@ public static class ResponseFileLoader
             }
             return ParseResponseFileContent(fileContent);
         }
-        
+
         return response.ResponseBody;
     }
 }

@@ -22,8 +22,8 @@ public class RestService : IService
     public string Name => _configuration.Name;
 
     public RestService(
-        ServiceConfiguration configuration, 
-        ILogger<RestService> logger, 
+        ServiceConfiguration configuration,
+        ILogger<RestService> logger,
         ITemplateProcessor templateProcessor,
         ResponsePostProcessorManager? postProcessorManager = null)
     {
@@ -43,22 +43,22 @@ public class RestService : IService
 
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new HttpListener();
-        
+
         // Agregar prefijos para localhost y 127.0.0.1 para aceptar ambos
         _listener.Prefixes.Add($"http://localhost:{_configuration.Port}/");
         _listener.Prefixes.Add($"http://127.0.0.1:{_configuration.Port}/");
-        
+
         _listener.Start();
         IsRunning = true;
-        
+
         if (!string.IsNullOrWhiteSpace(_configuration.Description))
         {
-            _logger.LogInformation("Servicio REST '{ServiceName}' iniciado en http://localhost:{Port}\nDescripción: {Description}", 
+            _logger.LogInformation("Servicio REST '{ServiceName}' iniciado en http://localhost:{Port}\nDescripción: {Description}",
                 Name, _configuration.Port, _configuration.Description);
         }
         else
         {
-            _logger.LogInformation("Servicio REST '{ServiceName}' iniciado en http://localhost:{Port}", 
+            _logger.LogInformation("Servicio REST '{ServiceName}' iniciado en http://localhost:{Port}",
                 Name, _configuration.Port);
         }
 
@@ -74,7 +74,7 @@ public class RestService : IService
 
         _cancellationTokenSource?.Cancel();
         _listener?.Stop();
-        
+
         if (_listenerTask != null)
         {
             try
@@ -89,7 +89,7 @@ public class RestService : IService
 
         _listener?.Close();
         IsRunning = false;
-        
+
         _logger.LogInformation("Servicio REST '{ServiceName}' detenido", Name);
     }
 
@@ -125,14 +125,14 @@ public class RestService : IService
         {
             // Leer body de la solicitud antes de procesar
             var requestBody = await ReadRequestBodyAsync(request);
-            var requestBodyText = requestBody != null 
+            var requestBodyText = requestBody != null
                 ? JsonSerializer.Serialize(requestBody, new JsonSerializerOptions { WriteIndented = true })
                 : "(vacío)";
 
             // Log completo de la solicitud
             var requestHeaders = ExtractHeaders(request);
             var queryParams = ExtractQueryParameters(request.Url);
-            
+
             _logger.LogInformation("=== SOLICITUD REST RECIBIDA ===\n" +
                 "Tipo: REST\n" +
                 "Servicio: {ServiceName}\n" +
@@ -154,7 +154,7 @@ public class RestService : IService
             {
                 response.StatusCode = 404;
                 response.Close();
-                
+
                 // Log completo de solicitud sin manejador
                 _logger.LogWarning("=== SOLICITUD REST SIN MANEJADOR ===\n" +
                     "Tipo: REST\n" +
@@ -212,7 +212,7 @@ public class RestService : IService
             {
                 // Crear contexto de la request para Handlebars (usar body ya leído)
                 var requestContext = await CreateRequestContext(request, endpoint, requestBody);
-                
+
                 // Procesar template con Handlebars
                 object processedBody;
                 try
@@ -226,7 +226,7 @@ public class RestService : IService
                     response.Close();
                     return;
                 }
-                
+
                 // Aplicar post-processors si están disponibles
                 if (_postProcessorManager != null)
                 {
@@ -241,7 +241,7 @@ public class RestService : IService
                             EndpointConfiguration = endpoint,
                             RequestContext = requestContext
                         };
-                        
+
                         processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
                     }
                     catch (Exception ex)
@@ -250,7 +250,7 @@ public class RestService : IService
                         // Continuar con la respuesta original si falla el post-procesamiento
                     }
                 }
-                
+
                 responseText = JsonSerializer.Serialize(processedBody, new JsonSerializerOptions
                 {
                     WriteIndented = true
@@ -262,7 +262,7 @@ public class RestService : IService
             }
 
             response.Close();
-            
+
             // Log completo de la respuesta
             var responseHeaders = endpoint.Headers;
             _logger.LogInformation("=== RESPUESTA REST ENVIADA ===\n" +
@@ -293,7 +293,7 @@ public class RestService : IService
     {
         var requestPath = request.Url?.AbsolutePath ?? string.Empty;
         var requestMethod = request.HttpMethod;
-        
+
         // Crear contexto de solicitud para evaluar condiciones where
         var requestContext = await CreateRequestContext(request, new EndpointConfiguration(), requestBody);
 
@@ -302,14 +302,14 @@ public class RestService : IService
             // Procesar el path con Handlebars para permitir usar parámetros
             var processedPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
             var processedMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
-            
+
             // Verificar coincidencia de path y method
             var pathAndMethodMatch = processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase) &&
                                      processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase);
-            
+
             if (!pathAndMethodMatch)
                 return false;
-            
+
             // Evaluar condiciones "where" si están definidas (usando el contexto completo de la solicitud)
             return WhereConditionEvaluator.Evaluate(e.Where, requestContext);
         });
@@ -324,7 +324,7 @@ public class RestService : IService
         {
             using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
             var bodyText = await reader.ReadToEndAsync();
-            
+
             if (string.IsNullOrWhiteSpace(bodyText))
                 return null;
 
@@ -335,7 +335,7 @@ public class RestService : IService
                 {
                     PropertyNameCaseInsensitive = true
                 });
-                
+
                 // Convertir JsonElement a diccionario para que Handlebars pueda acceder a las propiedades
                 return JsonConverter.ConvertJsonElementToObject(jsonElement);
             }
@@ -355,7 +355,7 @@ public class RestService : IService
     private Dictionary<string, string> ExtractQueryParameters(Uri? url)
     {
         var queryParams = new Dictionary<string, string>();
-        
+
         if (url?.Query == null || url.Query.Length <= 1)
             return queryParams;
 
@@ -379,7 +379,7 @@ public class RestService : IService
     private Dictionary<string, string> ExtractHeaders(HttpListenerRequest request)
     {
         var headers = new Dictionary<string, string>();
-        
+
         foreach (string? key in request.Headers.AllKeys)
         {
             if (key != null)

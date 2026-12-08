@@ -35,7 +35,7 @@ public class JsonConfigurationLoader : IConfigurationLoader
             };
 
             var services = JsonSerializer.Deserialize<List<ServiceConfiguration>>(jsonContent, options);
-            
+
             if (services == null)
             {
                 _logger.LogWarning("No se pudieron cargar servicios desde la configuración");

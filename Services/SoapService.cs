@@ -23,8 +23,8 @@ public class SoapService : IService
     public string Name => _configuration.Name;
 
     public SoapService(
-        ServiceConfiguration configuration, 
-        ILogger<SoapService> logger, 
+        ServiceConfiguration configuration,
+        ILogger<SoapService> logger,
         ITemplateProcessor templateProcessor,
         ResponsePostProcessorManager? postProcessorManager = null)
     {
@@ -44,22 +44,22 @@ public class SoapService : IService
 
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new HttpListener();
-        
+
         // Agregar prefijos para localhost y 127.0.0.1 para aceptar ambos
         _listener.Prefixes.Add($"http://localhost:{_configuration.Port}/");
         _listener.Prefixes.Add($"http://127.0.0.1:{_configuration.Port}/");
-        
+
         _listener.Start();
         IsRunning = true;
-        
+
         if (!string.IsNullOrWhiteSpace(_configuration.Description))
         {
-            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}\nDescripción: {Description}", 
+            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}\nDescripción: {Description}",
                 Name, _configuration.Port, _configuration.Description);
         }
         else
         {
-            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}", 
+            _logger.LogInformation("Servicio SOAP '{ServiceName}' iniciado en http://localhost:{Port}",
                 Name, _configuration.Port);
         }
 
@@ -75,7 +75,7 @@ public class SoapService : IService
 
         _cancellationTokenSource?.Cancel();
         _listener?.Stop();
-        
+
         if (_listenerTask != null)
         {
             try
@@ -90,7 +90,7 @@ public class SoapService : IService
 
         _listener?.Close();
         IsRunning = false;
-        
+
         _logger.LogInformation("Servicio SOAP '{ServiceName}' detenido", Name);
     }
 
@@ -133,7 +133,7 @@ public class SoapService : IService
             // Log completo de la solicitud
             var requestHeaders = ExtractHeaders(request);
             var queryParams = ExtractQueryParameters(request.Url);
-            
+
             _logger.LogInformation("=== SOLICITUD SOAP RECIBIDA ===\n" +
                 "Tipo: SOAP\n" +
                 "Servicio: {ServiceName}\n" +
@@ -155,19 +155,19 @@ public class SoapService : IService
             {
                 response.StatusCode = 404;
                 response.Close();
-                
+
                 // Listar endpoints configurados para ayudar en el debugging
-                var configuredEndpoints = _configuration.Endpoints.Select(e => 
+                var configuredEndpoints = _configuration.Endpoints.Select(e =>
                 {
                     var epPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
                     var epMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
                     return $"  - Path: {epPath}, Method: {epMethod}";
                 }).ToList();
-                
-                var endpointsInfo = configuredEndpoints.Count > 0 
+
+                var endpointsInfo = configuredEndpoints.Count > 0
                     ? string.Join("\n", configuredEndpoints)
                     : "  (ningún endpoint configurado)";
-                
+
                 // Log completo de solicitud sin manejador
                 _logger.LogWarning("=== SOLICITUD SOAP SIN MANEJADOR ===\n" +
                     "Tipo: SOAP\n" +
@@ -238,7 +238,7 @@ public class SoapService : IService
             {
                 // Crear contexto de la request para Handlebars (usar body ya leído)
                 var requestContext = await CreateRequestContext(request, endpoint, requestBody);
-                
+
                 // Procesar template con Handlebars
                 object processedBody;
                 try
@@ -252,7 +252,7 @@ public class SoapService : IService
                     response.Close();
                     return;
                 }
-                
+
                 // Aplicar post-processors si están disponibles
                 if (_postProcessorManager != null)
                 {
@@ -267,7 +267,7 @@ public class SoapService : IService
                             EndpointConfiguration = endpoint,
                             RequestContext = requestContext
                         };
-                        
+
                         processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
                     }
                     catch (Exception ex)
@@ -276,7 +276,7 @@ public class SoapService : IService
                         // Continuar con la respuesta original si falla el post-procesamiento
                     }
                 }
-                
+
                 // Serializar respuesta
                 if (processedBody is string stringResponse)
                 {
@@ -291,14 +291,14 @@ public class SoapService : IService
                         WriteIndented = true
                     });
                 }
-                
+
                 var buffer = Encoding.UTF8.GetBytes(responseText);
                 response.ContentLength64 = buffer.Length;
                 await response.OutputStream.WriteAsync(buffer, 0, buffer.Length, cancellationToken);
             }
 
             response.Close();
-            
+
             // Log completo de la respuesta
             var responseHeaders = endpoint.Headers;
             _logger.LogInformation("=== RESPUESTA SOAP ENVIADA ===\n" +
@@ -329,7 +329,7 @@ public class SoapService : IService
     {
         var requestPath = request.Url?.AbsolutePath ?? string.Empty;
         var requestMethod = request.HttpMethod;
-        
+
         // Crear contexto de solicitud para evaluar condiciones where
         var requestContext = await CreateRequestContext(request, new EndpointConfiguration(), requestBody);
 
@@ -338,34 +338,34 @@ public class SoapService : IService
             // Procesar el path con Handlebars para permitir usar parámetros
             var processedPath = PatternProcessor.ProcessPattern(e.Path, _configuration, e);
             var processedMethod = PatternProcessor.ProcessPattern(e.Method, _configuration, e);
-            
+
             // Si el path procesado parece una URL completa, extraer solo la parte del path
             if (Uri.TryCreate(processedPath, UriKind.Absolute, out var uri))
             {
                 processedPath = uri.AbsolutePath;
             }
-            
+
             // Verificar coincidencia de path
             var pathMatches = processedPath.Equals(requestPath, StringComparison.OrdinalIgnoreCase);
             if (!pathMatches)
             {
-                _logger.LogDebug("Endpoint path no coincide: esperado '{ExpectedPath}', recibido '{ReceivedPath}'", 
+                _logger.LogDebug("Endpoint path no coincide: esperado '{ExpectedPath}', recibido '{ReceivedPath}'",
                     processedPath, requestPath);
                 return false;
             }
-            
+
             // Verificar método: si el endpoint está en "GET" (por defecto), aceptar también POST (habitual en SOAP)
             var methodMatches = processedMethod.Equals(requestMethod, StringComparison.OrdinalIgnoreCase) ||
                 (processedMethod.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
                  requestMethod.Equals("POST", StringComparison.OrdinalIgnoreCase));
-            
+
             if (!methodMatches)
             {
-                _logger.LogDebug("Endpoint method no coincide: esperado '{ExpectedMethod}', recibido '{ReceivedMethod}'", 
+                _logger.LogDebug("Endpoint method no coincide: esperado '{ExpectedMethod}', recibido '{ReceivedMethod}'",
                     processedMethod, requestMethod);
                 return false;
             }
-            
+
             // Evaluar condiciones "where" si están definidas (usando el contexto completo de la solicitud)
             var whereMatches = WhereConditionEvaluator.Evaluate(e.Where, requestContext);
             if (!whereMatches)
@@ -386,13 +386,13 @@ public class SoapService : IService
                         soapActionValue = key != null ? (headersObjDict[key]?.ToString() ?? "(null)") : "(no encontrado)";
                     }
                 }
-                
+
                 _logger.LogWarning("Endpoint where condition no coincide para path '{Path}' y method '{Method}'. " +
-                    "SOAPAction recibido: '{SOAPAction}'. Condición where: {WhereCondition}", 
+                    "SOAPAction recibido: '{SOAPAction}'. Condición where: {WhereCondition}",
                     processedPath, processedMethod, soapActionValue,
                     e.Where != null ? JsonSerializer.Serialize(e.Where) : "(ninguna)");
             }
-            
+
             return whereMatches;
         });
     }
@@ -406,7 +406,7 @@ public class SoapService : IService
         {
             using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
             var bodyText = await reader.ReadToEndAsync();
-            
+
             if (string.IsNullOrWhiteSpace(bodyText))
                 return null;
 
@@ -456,7 +456,7 @@ public class SoapService : IService
 
         // Agregar elementos hijos
         var groupedElements = element.Elements().GroupBy(e => e.Name.LocalName);
-        
+
         foreach (var group in groupedElements)
         {
             var elements = group.ToList();
@@ -475,9 +475,9 @@ public class SoapService : IService
             else
             {
                 // Múltiples elementos con el mismo nombre -> array
-                var list = elements.Select(e => 
-                    e.HasElements || e.HasAttributes 
-                        ? ConvertXmlToObject(e) 
+                var list = elements.Select(e =>
+                    e.HasElements || e.HasAttributes
+                        ? ConvertXmlToObject(e)
                         : (object)e.Value).ToList();
                 dict[group.Key] = list;
             }
@@ -495,7 +495,7 @@ public class SoapService : IService
     private Dictionary<string, string> ExtractQueryParameters(Uri? url)
     {
         var queryParams = new Dictionary<string, string>();
-        
+
         if (url?.Query == null || url.Query.Length <= 1)
             return queryParams;
 
@@ -519,19 +519,19 @@ public class SoapService : IService
     private Dictionary<string, string> ExtractHeaders(HttpListenerRequest request)
     {
         var headers = new Dictionary<string, string>();
-        
+
         foreach (string? key in request.Headers.AllKeys)
         {
             if (key != null)
             {
                 var value = request.Headers[key] ?? string.Empty;
-                
+
                 // Normalizar SOAPAction: remover comillas si están presentes
                 if (key.Equals("SOAPAction", StringComparison.OrdinalIgnoreCase))
                 {
                     value = value.Trim('"', '\'');
                 }
-                
+
                 headers[key] = value;
             }
         }

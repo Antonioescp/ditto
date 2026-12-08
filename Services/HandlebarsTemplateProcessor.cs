@@ -1,7 +1,7 @@
+using System.Linq;
 using System.Text.Json;
 using Ditto.Interfaces;
 using HandlebarsDotNet;
-using System.Linq;
 
 namespace Ditto.Services;
 
@@ -47,11 +47,11 @@ public class HandlebarsTemplateProcessor : ITemplateProcessor
 
         // Convertir el template a string JSON
         var templateJson = JsonSerializer.Serialize(template);
-        
+
         // Procesar el template con Handlebars
         var jsonTemplateCompiled = Handlebars.Compile(templateJson);
         var resultJson = jsonTemplateCompiled(context);
-        
+
         // Intentar deserializar el resultado JSON de vuelta a objeto
         // Si falla (por ejemplo, por caracteres de control), retornar como string
         try
@@ -131,7 +131,7 @@ public class HandlebarsTemplateProcessor : ITemplateProcessor
                     {
                         PropertyNameCaseInsensitive = true
                     });
-                    
+
                     if (jsonResult != null)
                     {
                         // Procesar recursivamente el resultado deserializado
@@ -144,7 +144,7 @@ public class HandlebarsTemplateProcessor : ITemplateProcessor
                 }
             }
         }
-        
+
         return str;
     }
 }

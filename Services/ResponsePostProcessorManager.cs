@@ -64,7 +64,7 @@ public class ResponsePostProcessorManager
                 };
 
                 result = await processor.ProcessAsync(processorContext);
-                
+
                 _logger.LogDebug(
                     "Post-processor {ProcessorType} ejecutado exitosamente",
                     processor.GetType().Name);
@@ -77,7 +77,7 @@ public class ResponsePostProcessorManager
                     processor.GetType().Name,
                     context.ServiceType,
                     context.ServiceName);
-                
+
                 // Continuar con el siguiente procesador en caso de error
                 // El resultado anterior se mantiene
             }

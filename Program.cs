@@ -1,10 +1,10 @@
 using Ditto.Configuration;
 using Ditto.Interfaces;
 using Ditto.Services;
-using HandlebarsTemplateProcessor = Ditto.Services.HandlebarsTemplateProcessor;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using HandlebarsTemplateProcessor = Ditto.Services.HandlebarsTemplateProcessor;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -40,12 +40,12 @@ try
 {
     // Obtener ruta de configuración desde argumentos o usar valor por defecto
     var configPath = args.Length > 0 ? args[0] : "services.json";
-    
+
     logger.LogInformation("Cargando configuración desde: {ConfigPath}", configPath);
 
     // Cargar configuración
     var configurations = await configLoader.LoadAsync(configPath);
-    
+
     if (configurations.Count == 0)
     {
         logger.LogWarning("No se encontraron servicios para iniciar. Verifique el archivo de configuración.");
@@ -58,7 +58,7 @@ try
         // Verificar si el servicio está habilitado
         if (!config.Enabled)
         {
-            logger.LogInformation("Servicio '{ServiceName}' de tipo '{ServiceType}' está deshabilitado y será omitido", 
+            logger.LogInformation("Servicio '{ServiceName}' de tipo '{ServiceType}' está deshabilitado y será omitido",
                 config.Name, config.Type);
             continue;
         }
@@ -67,7 +67,7 @@ try
         {
             var service = serviceFactory.CreateService(config);
             serviceManager.RegisterService(service);
-            
+
             // Mostrar información del servicio incluyendo descripción
             if (!string.IsNullOrWhiteSpace(config.Description))
             {
@@ -82,14 +82,14 @@ try
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error al crear el servicio '{ServiceName}' de tipo '{ServiceType}'", 
+            logger.LogError(ex, "Error al crear el servicio '{ServiceName}' de tipo '{ServiceType}'",
                 config.Name, config.Type);
         }
     }
 
     // Iniciar todos los servicios
     using var cts = new CancellationTokenSource();
-    
+
     Console.CancelKeyPress += (sender, e) =>
     {
         e.Cancel = true;

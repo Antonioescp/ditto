@@ -18,7 +18,7 @@ public static class PatternProcessor
         {
             // Crear contexto con parámetros (endpoint tiene prioridad sobre servicio)
             var context = new Dictionary<string, object>();
-            
+
             var parameters = ParametersHelper.CombineParameters(serviceConfig, endpointConfig);
             if (parameters.Count > 0)
             {

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -7,7 +8,6 @@ using Ditto.Helpers;
 using Ditto.Interfaces;
 using Ditto.Models;
 using Microsoft.Extensions.Logging;
-using System.Linq;
 
 namespace Ditto.Services;
 
@@ -25,8 +25,8 @@ public class TcpService : IService
     public string Name => _configuration.Name;
 
     public TcpService(
-        ServiceConfiguration configuration, 
-        ILogger<TcpService> logger, 
+        ServiceConfiguration configuration,
+        ILogger<TcpService> logger,
         ITemplateProcessor templateProcessor,
         ResponsePostProcessorManager? postProcessorManager = null)
     {
@@ -46,18 +46,18 @@ public class TcpService : IService
 
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new TcpListener(IPAddress.Any, _configuration.Port);
-        
+
         _listener.Start();
         IsRunning = true;
-        
+
         if (!string.IsNullOrWhiteSpace(_configuration.Description))
         {
-            _logger.LogInformation("Servicio TCP '{ServiceName}' iniciado en puerto {Port}\nDescripción: {Description}", 
+            _logger.LogInformation("Servicio TCP '{ServiceName}' iniciado en puerto {Port}\nDescripción: {Description}",
                 Name, _configuration.Port, _configuration.Description);
         }
         else
         {
-            _logger.LogInformation("Servicio TCP '{ServiceName}' iniciado en puerto {Port}", 
+            _logger.LogInformation("Servicio TCP '{ServiceName}' iniciado en puerto {Port}",
                 Name, _configuration.Port);
         }
 
@@ -73,7 +73,7 @@ public class TcpService : IService
 
         _cancellationTokenSource?.Cancel();
         _listener?.Stop();
-        
+
         if (_listenerTask != null)
         {
             try
@@ -87,7 +87,7 @@ public class TcpService : IService
         }
 
         IsRunning = false;
-        
+
         _logger.LogInformation("Servicio TCP '{ServiceName}' detenido", Name);
     }
 
@@ -122,7 +122,7 @@ public class TcpService : IService
             stream = client.GetStream();
             var buffer = new byte[4096];
             var bytesRead = await stream.ReadAsync(buffer, 0, buffer.Length, cancellationToken);
-            
+
             if (bytesRead == 0)
             {
                 client.Close();
@@ -131,7 +131,7 @@ public class TcpService : IService
 
             var message = Encoding.UTF8.GetString(buffer, 0, bytesRead);
             var clientEndPoint = client.Client.RemoteEndPoint as IPEndPoint;
-            
+
             _logger.LogInformation("=== SOLICITUD TCP RECIBIDA ===\n" +
                 "Tipo: TCP\n" +
                 "Servicio: {ServiceName}\n" +
@@ -162,7 +162,7 @@ public class TcpService : IService
                 client.Close();
                 return;
             }
-            
+
             // Si no había un endpoint que coincidiera específicamente, loguear advertencia
             if (!hasMatchingEndpoint)
             {
@@ -194,7 +194,7 @@ public class TcpService : IService
 
             // Crear contexto de la request para Handlebars (incluye grupos de captura regex)
             var requestContext = CreateTcpRequestContext(message, clientEndPoint, endpoint, regexMatch);
-            
+
             // Obtener el body de respuesta
             var responseBodyToProcess = await ResponseFileLoader.GetResponseBodyAsync(endpoint, _logger);
             if (responseBodyToProcess == null && !string.IsNullOrWhiteSpace(endpoint.ResponseBodyFilePath))
@@ -237,7 +237,7 @@ public class TcpService : IService
                         EndpointConfiguration = endpoint,
                         RequestContext = requestContext
                     };
-                    
+
                     processedBody = await _postProcessorManager.ProcessAsync(postProcessorContext);
                 }
                 catch (Exception ex)
@@ -274,13 +274,13 @@ public class TcpService : IService
             {
                 // Procesar el pattern con Handlebars para permitir usar parámetros
                 var processedPattern = PatternProcessor.ProcessPattern(endpoint.Pattern, _configuration, endpoint);
-                
+
                 var match = Regex.Match(message, processedPattern, RegexOptions.IgnoreCase);
                 if (match.Success)
                 {
                     // Crear contexto de solicitud para evaluar condiciones where
                     var requestContext = CreateTcpRequestContext(message, clientEndPoint, endpoint, match);
-                    
+
                     // Evaluar condiciones "where" si están definidas
                     if (WhereConditionEvaluator.Evaluate(endpoint.Where, requestContext))
                     {
@@ -403,7 +403,7 @@ public class TcpService : IService
         // Enviar respuesta
         var responseBytes = Encoding.UTF8.GetBytes(responseText);
         await stream.WriteAsync(responseBytes, 0, responseBytes.Length, cancellationToken);
-        
+
         _logger.LogInformation("=== RESPUESTA TCP ENVIADA ===\n" +
             "Tipo: TCP\n" +
             "Servicio: {ServiceName}\n" +
